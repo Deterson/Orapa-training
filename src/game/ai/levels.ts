@@ -43,7 +43,7 @@ export const LEVELS: Readonly<Record<AiLevel, LevelConfig>> = {
   },
   intermediate: {
     particles: 32,
-    budget: 12_000,
+    budget: 20_000,
     warmupFactor: 3,
     verify: 1_500,
     pool: 20,
@@ -55,8 +55,8 @@ export const LEVELS: Readonly<Record<AiLevel, LevelConfig>> = {
   },
   expert: {
     particles: 48,
-    budget: 22_000,
-    warmupFactor: 3,
+    budget: 66_000,
+    warmupFactor: 2,
     verify: 40_000,
     pool: null,
     randomQuestion: 0,

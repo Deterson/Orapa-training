@@ -19,8 +19,13 @@ const ALL_CELLS = Array.from({ length: 80 }, (_, i) =>
 );
 
 /** Réponses d'une mine à une liste de lasers et de sondes (ce que l'IA recevrait). */
-function answersOf(seed: string, entries: readonly string[], cells: readonly string[]) {
-  const truth = generateMine(seed).placements;
+function answersOf(
+  seed: string,
+  entries: readonly string[],
+  cells: readonly string[],
+  extensions: { diamond: boolean; blackBody: boolean } = { diamond: false, blackBody: false },
+) {
+  const truth = generateMine(seed, extensions).placements;
   return {
     truth,
     shots: entries.map((entry, index) => {
@@ -119,6 +124,48 @@ describe('IA : plateaux compatibles', () => {
       expect(layoutKey(belief.modal()!.layout)).toBe(expected);
     }
   }, 60_000);
+
+  it('avec les deux extensions, le filtrage des poses ne retire jamais la vraie pose', () => {
+    const both = { diamond: true, blackBody: true };
+    for (const seed of ['ext-1', 'ext-2', 'ext-3']) {
+      const entries = ENTRY_POINTS.map((p) => p.label);
+      const { truth, shots, probes } = answersOf(seed, entries, ALL_CELLS, both);
+      const belief = new Belief(
+        truth.map((p) => p.gem),
+        createRng(seed),
+        { size: 12 },
+      );
+      belief.update({ shots, probes }, 300_000);
+      expect(belief.consistent).toBe(true);
+      expect(layoutKey(belief.modal()!.layout)).toBe(layoutKey(truth.map((p) => poseOf(p)!)));
+    }
+  }, 120_000);
+
+  it('des trajets libres et des cases vides : toutes les particules les respectent', () => {
+    const both = { diamond: true, blackBody: true };
+    const { truth, shots, probes } = answersOf(
+      'libre',
+      ENTRY_POINTS.map((p) => p.label),
+      ['A1', 'A2', 'H9', 'H10'],
+      both,
+    );
+    const free = shots.filter((shot) => shot.color === 'transparent' && shot.exit !== 'absorbed');
+    const belief = new Belief(
+      truth.map((p) => p.gem),
+      createRng('libre'),
+      { size: 16 },
+    );
+    belief.update({ shots: free, probes }, 30_000);
+    for (const layout of belief.particles) {
+      const placements = placementsOf(layout);
+      for (const shot of free) {
+        expect([shoot(placements, shot.entry).exit, shoot(placements, shot.entry).color]).toEqual([
+          shot.exit,
+          shot.color,
+        ]);
+      }
+    }
+  });
 });
 
 /** Une IA seule contre un plateau ; l'adversaire passif pose des sondes à chaque tour. */

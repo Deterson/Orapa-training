@@ -208,7 +208,7 @@ Page « Plateau » (`#/duel`) : on place ses gemmes comme dans la vue de jeu (gl
 
 ### v2.4 IA : stratégie et niveaux (M) : fait
 
-Question choisie par **gain d'information** (entropie des réponses sur l'échantillon, laser et sonde comparés), niveaux réglés par des données (`ai/levels.ts`) : débutant (propose trop tôt, ~6 % de réussite), intermédiaire (~80 %, 13 questions), expert (~86 %, 10 questions, vérifie qu'aucun autre plateau n'est compatible avant de proposer). L'IA ne reçoit jamais le plateau (test qui lit ses sources) et joue les mêmes coups à graine égale.
+Question choisie par **gain d'information** (entropie des réponses sur l'échantillon, laser et sonde comparés), niveaux réglés par des données (`ai/levels.ts`) : débutant (propose trop tôt), intermédiaire, expert (vérifie qu'aucun autre plateau n'est compatible avant de proposer). Mesures (`tests/bench/aiBench.test.ts`, 30 parties, adversaire passif, v3.0.1) : réussite et questions moyennes, sans extension puis avec Diamant et Corps noir : débutant 23 % et 0 % ; intermédiaire 87 % (12 questions) et 70 % (22) ; expert 93 % (11) et 97 % (17). L'estimation des plateaux possibles écarte d'abord, pour chaque gemme, les poses que les réponses interdisent à elles seules (case vide, trajet libre, couleur d'une gemme unique), puis tire et répare dans ce qui reste ; l'IA réfléchit pendant le tour du joueur. L'IA ne reçoit jamais le plateau (test qui lit ses sources) et joue les mêmes coups à graine égale.
 
 ### v2.5 Interface du duel (L) : fait
 
@@ -342,13 +342,14 @@ Une ligne par version, dans l'ordre.
 - **v2.0.26** : survoler un repère déjà tiré met en avant son tir : repères de départ et d'arrivée, et carte de l'historique.
 - **v2.0.27** : sur grand écran, la place de la seconde colonne de l'historique est réservée (vide) dès le premier tir : rien ne bouge au passage à deux colonnes.
 - **v3.0.0** : livraison de la v3 (étapes v2.1 à v2.7) : duel contre l'IA à trois niveaux, éditeur de plateau et code de partage, sauvegarde et historique des duels, mode daltonien.
+- **v3.0.1** : IA nettement plus forte, surtout avec les extensions (Expert 73 % → 97 %) : poses impossibles écartées avant l'échantillonnage, budgets de calcul relevés, réflexion pendant le tour du joueur ; banc d'essai `tests/bench/aiBench.test.ts`.
 
 ## Questions ouvertes
 
 - ~~Duel (v3) : « en même temps » ou tour par tour ?~~ Décidé en v3.0.0 : **tours alternés** seulement (la « course » se réduisait à qui répond le plus vite).
 - ~~Duel (v3) : règle de fin.~~ Décidé en v3.0.0 : **règle du livret** (une erreur = défaite, dernier tour au second si le premier trouve, égalité) ; variante indulgente possible via des constantes (`DUEL_RULES`, `MAX_ATTEMPTS`).
 - ~~IA (v3) : exécutée dans le navigateur~~ Décidé en v3.0.0 : oui, dans un Web Worker.
-- Duel : extensions au choix (décidé), mais l'IA y est moins bien réglée : à mesurer.
+- Duel : extensions au choix (décidé) ; l'IA y est mesurée depuis v3.0.1 (banc d'essai), reste à la régler sur de vraies parties.
 - **En direct (v4) :** arbitre serveur ou pair à pair avec engagement ? Compte obligatoire ou
   invités ? Chronomètre par tour ?
 - Soumission : une seule tentative (comme à deux joueurs, une erreur = défaite) ou

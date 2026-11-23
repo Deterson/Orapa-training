@@ -27,7 +27,7 @@ export function hasExtensions(solution: Solution): boolean {
 }
 
 /** Réserve à droite de la grille (affichage normal, « panel ») ou dans la grille (plein écran, « side »). */
-export type TrayLayout = 'panel' | 'side';
+export type TrayLayout = 'panel' | 'side' | 'row';
 
 /** Réserve de l'affichage normal : largeur et hauteur, en cases (la même échelle que la grille). */
 export const PANEL_WIDTH = 6.6;
@@ -68,7 +68,38 @@ const SIDE_SLOTS_EXTENDED: Record<GemId, readonly [number, number]> = {
   'black-body': [14.4, 7.7],
 };
 
+/**
+ * Réserve « en rangée » du duel : large et basse, sous le plateau du joueur. Les gemmes de base sont sur une
+ * seule ligne ; le Diamant et le Corps noir, s'il y en a, sur une seconde.
+ */
+export const ROW_WIDTH = 16.8;
+const ROW_HEIGHT = 2.6;
+/** Largeur du Diamant et du Corps noir (2 cases) et espace entre deux gemmes de la seconde ligne. */
+const EXTENSION_WIDTH = 2;
+const ROW_GAP = 0.6;
+const ROW_HEIGHT_EXTENDED = 4.2;
+const ROW_SLOTS: Record<GemId, readonly [number, number]> = {
+  'blue-triangle': [0.3, 0.3],
+  'white-triangle': [4.6, 0.3],
+  'yellow-triangle': [8.9, 0.3],
+  'white-rhombus': [11.2, 0.3],
+  'red-parallelogram': [13.5, 0.8],
+  diamond: [0.3, 2.9],
+  'black-body': [2.9, 2.9],
+};
+
 function slotOf(layout: TrayLayout, solution: Solution, gem: GemId): readonly [number, number] {
+  if (layout === 'row') {
+    // Seconde ligne (extensions) : les gemmes présentes sont centrées ensemble, ou seule si l'autre n'est pas en jeu.
+    if (gem === 'diamond' || gem === 'black-body') {
+      const present = EXTENSION_GEM_IDS.filter((id) => solution[id] !== undefined);
+      const index = Math.max(0, present.indexOf(gem));
+      const total = present.length * EXTENSION_WIDTH + (present.length - 1) * ROW_GAP;
+      const [, y] = ROW_SLOTS[gem];
+      return [(ROW_WIDTH - total) / 2 + index * (EXTENSION_WIDTH + ROW_GAP), y];
+    }
+    return ROW_SLOTS[gem];
+  }
   if (layout === 'panel') return PANEL_SLOTS[gem];
   return (hasExtensions(solution) ? SIDE_SLOTS_EXTENDED : SIDE_SLOTS)[gem];
 }
@@ -153,11 +184,23 @@ export function gemButtonsSvg(view: Pick<GemsView, 'solution' | 'selected'>): st
  * Réserve des gemmes à poser, à droite de la grille : une grille SVG à part, à la même échelle que
  * la grille de jeu (le CSS donne la même taille à la case). Les gemmes déjà posées n'y figurent plus.
  */
-export function trayHtml(view: GemsView): string {
-  const height = hasExtensions(view.solution) ? PANEL_HEIGHT_EXTENDED : PANEL_HEIGHT;
+export function trayHtml(
+  view: GemsView,
+  layout: Extract<TrayLayout, 'panel' | 'row'> = 'panel',
+): string {
+  const extended = hasExtensions(view.solution);
+  const width = layout === 'row' ? ROW_WIDTH : PANEL_WIDTH;
+  const height =
+    layout === 'row'
+      ? extended
+        ? ROW_HEIGHT_EXTENDED
+        : ROW_HEIGHT
+      : extended
+        ? PANEL_HEIGHT_EXTENDED
+        : PANEL_HEIGHT;
   const gems = gemsOf(view.solution)
     .filter((gem) => view.solution[gem] === null)
-    .map((gem) => gemGroupSvg(view, gem, 'panel'))
+    .map((gem) => gemGroupSvg(view, gem, layout))
     .join('');
-  return `<svg class="tray-svg" viewBox="0 0 ${PANEL_WIDTH} ${height}" role="group" aria-label="Gemmes à placer" style="--tray-h:${height}">${PATTERN_DEFS}<rect class="tray" x="0" y="0" width="${PANEL_WIDTH}" height="${height}" rx="0.3"/>${gems}</svg>`;
+  return `<svg class="tray-svg" viewBox="0 0 ${width} ${height}" role="group" aria-label="Gemmes à placer" style="--tray-h:${height}">${PATTERN_DEFS}<rect class="tray" x="0" y="0" width="${width}" height="${height}" rx="0.3"/>${gems}</svg>`;
 }

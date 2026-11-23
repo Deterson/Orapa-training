@@ -2104,40 +2104,16 @@ button.big {
 }
 
 /*
- * Duel : tout doit tenir sans défiler. Le plateau du joueur (au-dessus des outils) et la réserve de gemmes sont
- * réduits ; le plateau et les gemmes se cliquent pour s'agrandir (le cliqué grandit, l'autre rétrécit).
+ * Duel : tout doit tenir sans défiler. Le plateau du joueur prend toute la largeur de la colonne (celle du bouton
+ * « Soumettre »), la réserve de gemmes est une rangée basse en dessous : « Soumettre » arrive à hauteur des cases
+ * « Notes » et « Gemmes » sous la grille.
  */
-/* Plateau et gemmes côte à côte : le grand prend 4 cases, le petit 2,5. Celui qu'on clique s'agrandit. */
-.duel-row {
-  display: flex;
-  align-items: flex-start;
-  gap: calc(0.1 * var(--u));
-}
-
-.own-board.is-big,
-.tray-wrap.is-big {
-  width: calc(4 * var(--u));
-}
-
-.own-board.is-small,
-.tray-wrap.is-small {
-  width: calc(2.5 * var(--u));
-}
-
-.play.is-duel .tray-svg {
+.own-board {
   width: 100%;
 }
 
-.tray-wrap.is-small {
-  cursor: zoom-in;
-}
-
-.own-expand {
-  cursor: zoom-in;
-  border-radius: 6px;
-}
-
-.own-expand:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+/* Page « Placez vos gemmes » : les repères du bord ne sont pas cliquables, donc pas mis en surbrillance au survol. */
+.editor-svg .entry {
+  pointer-events: none;
+  cursor: default;
 }

@@ -19,6 +19,8 @@ export interface HeaderModel {
   user: AccountUser | null;
   /** Thème affiché : le bouton propose l'autre (lune en mode jour, soleil en mode nuit). */
   theme: Theme;
+  /** Un duel est affiché : « Nouvelle partie » en lance un nouveau (au lieu d'un entraînement qui se soumet d'un coup). */
+  duel?: boolean;
   /** Mode daltonien actif (le bouton à l'œil est alors enfoncé). */
   colorblind?: boolean;
 }
@@ -58,11 +60,13 @@ function link(view: View, current: View, label: string, content = label): string
 
 export function headerHtml(model: HeaderModel): string {
   const { view, user } = model;
-  const blocked = model.newGameBlocked;
+  const duel = model.duel === true;
+  // Les entraînements sont limités (10 sur un compte) ; les duels non.
+  const blocked = model.newGameBlocked && !duel;
   const left = `
     <a class="brand" href="${routeHash('home')}">${t.appName}</a>
     <span class="version" title="Version">v${model.version}</span>
-    <button type="button" class="tb-new" data-action="new-game"${blocked ? ` disabled title="${t.home.blocked}"` : ''}>${t.actions.newGame}</button>
+    <button type="button" class="tb-new" data-action="${duel ? 'new-duel' : 'new-game'}"${blocked ? ` disabled title="${t.home.blocked}"` : ''}>${t.actions.newGame}</button>
     ${link('rules', view, t.nav.rules)}`;
   let right = '';
   if (model.accountReady) {

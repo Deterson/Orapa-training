@@ -12,11 +12,11 @@
  *
  * L'IA ne voit que `Answers` (réponses à ses propres questions) : jamais le plateau adverse.
  */
-import { ENTRY_POINTS, parseCell } from '../board';
+import { ENTRY_POINTS, parseCell, parseEntryLabel } from '../board';
 import type { Knowledge } from '../duel';
 import { GEM_SHAPES, type GemId, type Placement } from '../gems';
 import { randomVisibleLayout } from '../generate';
-import { shoot } from '../laser';
+import { findFirstHit, shoot, startOf } from '../laser';
 import type { ProbeContent } from '../probe';
 import type { Rng } from '../rng';
 import { isVisible } from '../visibility';
@@ -39,6 +39,39 @@ interface Prepared {
 
 /** Coût d'un contrôle de visibilité (règle e) : un tir depuis chacun des 36 repères. */
 const VISIBILITY_WORK = ENTRY_POINTS.length;
+
+/** Résultat d'un tir sur un plateau vide : ce que l'on observe quand aucune gemme n'est sur le trajet. */
+const emptyResults = new Map<string, { exit: string; color: string }>();
+
+function emptyResult(entry: string): { exit: string; color: string } {
+  let known = emptyResults.get(entry);
+  if (!known) {
+    const result = shoot([], entry);
+    known = { exit: result.exit, color: result.color };
+    emptyResults.set(entry, known);
+  }
+  return known;
+}
+
+/** Clés des poses (de toutes les gemmes) dont la gemme, seule, touche le rayon parti de ce repère. */
+const touching = new Map<string, Set<string>>();
+
+function posesOnPath(gem: GemId, entry: string): ReadonlySet<string> {
+  const id = `${gem}|${entry}`;
+  let known = touching.get(id);
+  if (!known) {
+    known = new Set();
+    const point = parseEntryLabel(entry);
+    if (point) {
+      const { from, dir } = startOf(point);
+      for (const pose of posesOf(gem)) {
+        if (findFirstHit([pose.polygon], from, dir) !== null) known.add(pose.key);
+      }
+    }
+    touching.set(id, known);
+  }
+  return known;
+}
 
 export function placementsOf(layout: Layout): Placement[] {
   return layout.map((pose) => pose.placement);
@@ -76,6 +109,8 @@ export class Belief {
   #budget = 0;
   /** Faux si la dernière mise à jour n'a pas retrouvé de plateau compatible avec toutes les réponses. */
   #consistent = true;
+  /** Poses encore possibles de chaque gemme : celles qui ne contredisent aucune réponse à elles seules. */
+  #domain = new Map<GemId, readonly Pose[]>();
 
   constructor(gems: readonly GemId[], rng: Rng, { size }: BeliefOptions) {
     this.#gems = gems;
@@ -127,6 +162,71 @@ export class Belief {
     return { shots: answers.shots, probes };
   }
 
+  // ---------- Poses encore possibles ----------
+
+  #poses(gem: GemId): readonly Pose[] {
+    return this.#domain.get(gem) ?? posesOf(gem);
+  }
+
+  /**
+   * Écarte, pour chaque gemme, les poses que les réponses interdisent à elles seules :
+   *  - une case sondée vide, ou occupée par une autre couleur, ne peut pas être recouverte ;
+   *  - une case sondée d'une couleur que cette gemme est seule à porter doit l'être ;
+   *  - un tir sorti en ligne droite sans couleur (trajet libre) ne touche aucune gemme.
+   * Les plateaux sont ensuite tirés et réparés dans ces poses seulement : l'espace à explorer rétrécit beaucoup.
+   */
+  #restrict(answers: Prepared): void {
+    const clear = answers.shots.filter((shot) => {
+      const empty = emptyResult(shot.entry);
+      return shot.exit === empty.exit && shot.color === empty.color;
+    });
+    const paints = this.#gems.map((gem) => GEM_SHAPES[gem].color);
+    this.#domain = new Map();
+    for (const gem of this.#gems) {
+      const paint = GEM_SHAPES[gem].color;
+      const alone = paints.filter((other) => other === paint).length === 1;
+      const kept = posesOf(gem).filter((pose) => {
+        for (const probe of answers.probes) {
+          const covers = pose.cells.includes(probe.cell);
+          if (covers && probe.content !== paint) return false;
+          if (!covers && alone && probe.content === paint) return false;
+        }
+        for (const shot of clear) if (posesOnPath(gem, shot.entry).has(pose.key)) return false;
+        return true;
+      });
+      // Réponses incohérentes (ne devrait pas arriver) : tout garder plutôt que rien.
+      this.#domain.set(gem, kept.length > 0 ? kept : posesOf(gem));
+    }
+  }
+
+  /** Un plateau tiré dans les poses possibles, gemme après gemme sans contact, puis règle e ; null si l'on échoue. */
+  #fromDomains(): Layout | null {
+    const gems = this.#gems;
+    const sizes = gems.map((gem) => this.#poses(gem).length);
+    // Les gemmes les plus contraintes d'abord (à égalité : dans un ordre au hasard).
+    const order = this.#shuffled(gems.length).sort((a, b) => (sizes[a] ?? 0) - (sizes[b] ?? 0));
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const chosen: Pose[] = [];
+      const byIndex: (Pose | undefined)[] = new Array<Pose | undefined>(gems.length);
+      for (const index of order) {
+        const gem = gems[index];
+        if (!gem) return null;
+        const options = this.#poses(gem).filter((pose) =>
+          chosen.every((other) => compatible(pose, other)),
+        );
+        this.#work += 2 + (options.length >> 4);
+        if (options.length === 0) break;
+        const pose = this.#rng.pick(options);
+        chosen.push(pose);
+        byIndex[index] = pose;
+      }
+      if (chosen.length < gems.length) continue;
+      const layout = byIndex.filter((pose): pose is Pose => pose !== undefined);
+      if (this.#visible(layout)) return layout;
+    }
+    return null;
+  }
+
   /** Nombre de réponses que ce plateau contredit (0 = compatible). */
   #cost(layout: Layout, answers: Prepared): number {
     let cost = 0;
@@ -168,7 +268,7 @@ export class Belief {
     const otherPlacements = placementsOf(others);
     let best = Infinity;
     let poses: Pose[] = [];
-    for (const pose of posesOf(gem)) {
+    for (const pose of this.#poses(gem)) {
       if (!others.every((neighbour) => compatible(pose, neighbour))) continue;
       let cost = 0;
       for (const probe of answers.probes) {
@@ -269,7 +369,7 @@ export class Belief {
       const current = layout[index];
       if (!current) return null;
       const others = layout.filter((_, other) => other !== index);
-      const options = posesOf(current.placement.gem).filter(
+      const options = this.#poses(current.placement.gem).filter(
         (pose) =>
           pose.key !== current.key && others.every((neighbour) => compatible(pose, neighbour)),
       );
@@ -292,6 +392,8 @@ export class Belief {
   }
 
   #fresh(): Layout {
+    const drawn = this.#fromDomains();
+    if (drawn) return drawn;
     this.#work += VISIBILITY_WORK;
     return randomVisibleLayout(this.#rng, this.#gems).map((placement) => {
       const pose = poseOf(placement);
@@ -306,6 +408,7 @@ export class Belief {
    */
   update(answers: Answers, budget: number): void {
     const prepared = this.#prepare(answers);
+    this.#restrict(prepared);
     this.#work = 0;
     this.#budget = budget;
     while (this.#particles.length < this.#size && this.#work < budget) {
@@ -400,6 +503,7 @@ export class Belief {
     const modal = this.modal();
     if (!modal) return false;
     const prepared = this.#prepare(answers);
+    this.#restrict(prepared);
     this.#work = 0;
     this.#budget = budget;
     for (const index of this.#shuffled(modal.layout.length)) {

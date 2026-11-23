@@ -91,7 +91,7 @@ import { historyPage, isHistoryFilter, isHistorySort, pageCount } from './histor
 import { rulesPage } from './rules';
 import { browserDuelStore, browserSaveStore } from './storage';
 import { t } from './strings';
-import { type AiClient, createAiClient } from './aiClient';
+import { type AiClient, type AiDecision, createAiClient } from './aiClient';
 import {
   type DuelChoice,
   duelBarHtml,
@@ -166,8 +166,6 @@ interface State {
   /** L'animation du dernier tir ou de la dernière sonde a déjà été dessinée : un nouvel affichage ne la rejoue pas. */
   freshShown: boolean;
   aiFreshShown: boolean;
-  /** Duel : le plateau du joueur est affiché en grand (par défaut en petit, pour laisser la place aux gemmes). */
-  ownBig: boolean;
   /** Infobulle affichée un instant ; null sinon. */
   toast: Toast | null;
   notice: string;
@@ -379,7 +377,6 @@ export function startApp(
     aiFresh: { shot: null, probe: null },
     freshShown: true,
     aiFreshShown: true,
-    ownBig: false,
     toast: null,
     notice: '',
     backend: null,
@@ -459,32 +456,15 @@ export function startApp(
   const ownBoardPanel = (): string => {
     const { duel } = state;
     if (!duel) return '';
-    return ownBoardHtml(
-      {
-        board: duel.ownBoard,
-        shots: duel.aiQuestions.shots,
-        probes: duel.aiQuestions.probes,
-        fresh: visibleAiFresh(),
-      },
-      state.ownBig,
-    );
+    return ownBoardHtml({
+      board: duel.ownBoard,
+      shots: duel.aiQuestions.shots,
+      probes: duel.aiQuestions.probes,
+      fresh: visibleAiFresh(),
+    });
   };
 
   /** Colonne de droite : outils, gemmes à placer, état de la solution et « Soumettre » (en vert). */
-  /**
-   * Colonne de droite : en duel, le plateau du joueur et les gemmes sont côte à côte ; celui qu'on clique (le petit)
-   * s'agrandit et fait rétrécir l'autre. Hors duel, seulement la réserve de gemmes.
-   */
-  const duelRow = (issues: ReturnType<typeof solutionIssues>): string => {
-    const tray = trayHtml({ solution: state.solution, selected: state.selectedGem, issues });
-    if (!state.duel) return tray;
-    const gemsBig = !state.ownBig;
-    const wrapped = gemsBig
-      ? `<div class="tray-wrap is-big">${tray}</div>`
-      : `<div class="tray-wrap is-small" data-action="tray-expand" title="${t.duel.enlargeGems}">${tray}</div>`;
-    return `<div class="duel-row">${ownBoardPanel()}${wrapped}</div>`;
-  };
-
   const sidePanel = (session: GameSession): string => {
     const issues = solutionIssues(state.solution);
     const matches = compareWithShots(state.solution, session.shots);
@@ -497,7 +477,8 @@ export function startApp(
       : '';
     return `<aside class="play-side">
         ${toolsHtml({ tool: state.tool, ink: state.ink })}
-        ${duelRow(issues)}
+        ${ownBoardPanel()}
+        ${trayHtml({ solution: state.solution, selected: state.selectedGem, issues }, state.duel ? 'row' : 'panel')}
         <div class="status-row">
           <p class="status">${status}</p>
           <button type="button" class="ghost reset-btn" data-action="reset-gems"${placed ? '' : ' disabled'}>${t.actions.reset}</button>
@@ -819,6 +800,7 @@ export function startApp(
     version,
     view: state.view,
     newGameBlocked: newGameBlocked(),
+    duel: state.view === 'game' && state.duel !== null,
     accountReady: state.backend !== null && state.authReady,
     user: state.account,
     theme: currentTheme(),
@@ -1023,7 +1005,7 @@ export function startApp(
     root.innerHTML = page(
       `${gameBar}
         ${store.available ? '' : `<p class="warning" role="status">${t.hints.storageOff}</p>`}
-        <div class="play${showsResult ? ' is-result' : ''}${state.duel ? ' is-duel' : ''}">
+        <div class="play${showsResult ? ' is-result' : ''}">
           ${historyPanel(session)}
           <section class="play-center" id="plateau" tabindex="-1" aria-label="Plateau">
             ${center}
@@ -1187,6 +1169,30 @@ export function startApp(
 
   let aiRun = 0;
   let aiFreshTimer: number | undefined;
+  /** Coup que l'IA prépare pendant le tour du joueur : ses réponses ne changent pas avant son tour. */
+  let aiPlan: { ai: AiClient; known: number; decision: Promise<AiDecision> } | null = null;
+
+  const knownCount = (knowledge: {
+    shots: readonly unknown[];
+    probes: readonly unknown[];
+  }): number => knowledge.shots.length + knowledge.probes.length;
+
+  /**
+   * L'IA réfléchit dès que sa dernière réponse est connue, donc pendant que le joueur joue : elle peut ainsi
+   * calculer longtemps (plus fort) sans faire attendre. Rien n'est préparé pour le dernier tour (elle propose).
+   */
+  const prepareAi = (): void => {
+    const { duel, ai } = state;
+    if (!duel || !ai || duel.over || duel.turn === 'ai') return;
+    const knowledge = duel.knowledge('ai');
+    if (knowledge.lastTurn) return;
+    const known = knownCount(knowledge);
+    if (aiPlan && aiPlan.ai === ai && aiPlan.known === known) return;
+    const decision = ai.decide(knowledge);
+    // Un calcul abandonné (duel quitté) ne doit pas laisser d'erreur non traitée.
+    decision.catch(() => undefined);
+    aiPlan = { ai, known, decision };
+  };
 
   /**
    * Le tour de l'IA : elle réfléchit dans un Web Worker, attend un délai de rythme humain, puis pose sa question ou
@@ -1214,7 +1220,12 @@ export function startApp(
     }
     const started = Date.now();
     try {
-      const { move, delay } = await ai.decide(duel.knowledge('ai'));
+      const knowledge = duel.knowledge('ai');
+      const plan = aiPlan;
+      aiPlan = null;
+      const ready =
+        plan && plan.ai === ai && plan.known === knownCount(knowledge) && !knowledge.lastTurn;
+      const { move, delay } = await (ready ? plan.decision : ai.decide(knowledge));
       const wait = Math.max(0, delay - (Date.now() - started));
       if (wait > 0) await new Promise<void>((resolve) => window.setTimeout(resolve, wait));
       // Duel remplacé ou quitté pendant la réflexion : ce coup n'a plus lieu d'être.
@@ -1238,6 +1249,7 @@ export function startApp(
       if (duel.over) return showResult();
       render();
       if (duel.turn === 'ai') void playAi();
+      else prepareAi();
     } catch {
       if (run !== aiRun || state.duel !== duel) return;
       state.aiThinking = false;
@@ -1697,6 +1709,7 @@ export function startApp(
       state.ai = createAiClient({ level: duel.level, seed, gems: duel.gems });
       navigate('game');
       void playAi();
+      prepareAi();
     } catch {
       state.notice = t.home.actionFailed;
       render();
@@ -1932,7 +1945,12 @@ export function startApp(
     const board = root.querySelector<SVGSVGElement>('.notes-svg');
     if (!svg || !board) return;
     event.preventDefault();
-    const [localX, localY] = gemOrigin(solutionInUse(), gem, state.immersive ? 'side' : 'panel');
+    const [localX, localY] = gemOrigin(
+      solutionInUse(),
+      gem,
+      // Duel en jeu : la réserve est une rangée basse sous le plateau du joueur.
+      state.immersive ? 'side' : state.duel && state.view === 'game' ? 'row' : 'panel',
+    );
     // Coin haut-gauche de la gemme, converti en coordonnées de la grille de jeu.
     const [screenX, screenY] = toScreenPoint(svg, localX, localY);
     const boardMatrix = board.getScreenCTM();
@@ -1970,8 +1988,6 @@ export function startApp(
       if (cancelled) return render();
       const [dx, dy] = delta(e);
       if (!moved) {
-        // Un toucher sur une gemme de la petite réserve l'agrandit (le plateau du joueur rétrécit).
-        if (element.closest('[data-action="tray-expand"]')) state.ownBig = false;
         state.selectedGem = state.selectedGem === gem ? null : gem;
         return render();
       }
@@ -2291,13 +2307,6 @@ export function startApp(
       case 'toggle-theme':
         toggleTheme();
         return render();
-      case 'own-expand':
-        state.ownBig = true;
-        return render();
-      case 'tray-expand':
-        // Un geste sur une gemme l'a déjà traité (voir beginDrag) : seul un clic dans la réserve, hors gemme, arrive ici.
-        state.ownBig = false;
-        return render();
       case 'toggle-colorblind':
         toggleColorblind();
         return render();
@@ -2515,15 +2524,6 @@ export function startApp(
       }
       return;
     }
-    // Plateau du joueur en petit : Entrée ou espace l'agrandit comme le clic.
-    if (
-      target.matches('[data-action="own-expand"]') &&
-      (event.key === 'Enter' || event.key === ' ')
-    ) {
-      event.preventDefault();
-      state.ownBig = true;
-      return render();
-    }
     const gemButton = target.closest('.gem-btn');
     if (gemButton && (event.key === 'Enter' || event.key === ' ')) {
       event.preventDefault();
@@ -2642,6 +2642,7 @@ export function startApp(
     render();
     // L'IA jouait quand la page s'est fermée : elle reprend son tour.
     void playAi();
+    prepareAi();
   } else if (saved && saved.session.status === 'playing') {
     loadSave(saved);
     // Lien vers une autre mine alors qu'une partie est en cours : sans compte, une seule partie à la

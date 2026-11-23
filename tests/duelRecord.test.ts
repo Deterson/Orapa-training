@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { Duel } from '../src/game/duel';
 import { generateMine } from '../src/game/generate';
+import { gemsFor } from '../src/game/gems';
 import { buildRecord, parseDuelStats, parseRow, parseStats, recordToRow } from '../src/game/record';
 import { emptySolution, solutionFromPlacements } from '../src/game/solution';
 import { createAiClient } from '../src/ui/aiClient';
+import { ROW_WIDTH, gemOrigin, trayHtml } from '../src/ui/solutionBoard';
+import { headerHtml } from '../src/ui/header';
 import { duelOptionsModal, duelSetupPage, ownBoardHtml } from '../src/ui/duelPanel';
 import { shoot } from '../src/game/laser';
 import { type HistoryModel, historyPage } from '../src/ui/history';
@@ -246,6 +249,8 @@ describe('pièces du duel', () => {
     });
     expect(empty).toMatch(/data-action="validate-board" disabled/);
     expect(empty).toMatch(/data-action="copy-code" disabled/);
+    // Les repères du bord ne sont là que pour s'orienter : pas de survol, on ne tire pas en plaçant ses gemmes.
+    expect(empty).toContain('editor-svg');
     const board = generateMine('page').placements;
     const full = duelSetupPage({
       solution: solutionFromPlacements(board),
@@ -271,20 +276,69 @@ describe('pièces du duel', () => {
     expect(html).toContain('probe-nothing');
   });
 
-  it('le plateau du joueur est petit et cliquable, en grand il n’a plus de bouton', () => {
-    const model = {
+  it('le plateau du joueur prend la largeur de la colonne, sans bouton ni état petit / grand', () => {
+    const html = ownBoardHtml({
       board: generateMine('taille').placements,
       shots: [],
       probes: [],
       fresh: { shot: null, probe: null },
+    });
+    expect(html).toContain('class="own-board"');
+    expect(html).not.toContain('<button');
+    expect(html).not.toContain('data-action');
+  });
+
+  it('la réserve du duel est une rangée large et basse, qui garde ses gemmes déplaçables', () => {
+    const solution = emptySolution();
+    const row = trayHtml({ solution, selected: null, issues: [] }, 'row');
+    const panel = trayHtml({ solution, selected: null, issues: [] });
+    const size = (html: string): [number, number] => {
+      const m = /viewBox="0 0 ([0-9.]+) ([0-9.]+)"/.exec(html);
+      return [Number(m?.[1]), Number(m?.[2])];
     };
-    const small = ownBoardHtml(model);
-    expect(small).toContain('is-small');
-    expect(small).toContain('data-action="own-expand"');
-    const big = ownBoardHtml(model, true);
-    expect(big).toContain('is-big');
-    expect(big).not.toContain('<button');
-    expect(big).not.toContain('own-expand');
+    const [rowWidth, rowHeight] = size(row);
+    const [panelWidth, panelHeight] = size(panel);
+    // Plus large que haute (une rangée), et bien plus basse que la réserve normale une fois ramenée à la même largeur.
+    expect(rowWidth).toBeGreaterThan(rowHeight * 4);
+    expect(rowHeight / rowWidth).toBeLessThan(panelHeight / panelWidth / 3);
+    for (const gem of Object.keys(solution)) expect(row).toContain(`data-gem="${gem}"`);
+    // Une gemme prise dans la rangée part de son emplacement dans la rangée (voir gemOrigin).
+    expect(gemOrigin(solution, 'red-parallelogram', 'row')).not.toEqual(
+      gemOrigin(solution, 'red-parallelogram', 'panel'),
+    );
+  });
+
+  it('le Diamant et le Corps noir sont centrés sur leur ligne, ensemble ou seuls', () => {
+    const row = (diamond: boolean, blackBody: boolean) =>
+      emptySolution(gemsFor({ diamond, blackBody }));
+    const centerOf = (solution: ReturnType<typeof row>, gem: 'diamond' | 'black-body'): number => {
+      const [x] = gemOrigin(solution, gem, 'row');
+      return x + 1; // la gemme fait 2 cases de large
+    };
+    // Seul : au centre de la rangée.
+    expect(centerOf(row(true, false), 'diamond')).toBeCloseTo(ROW_WIDTH / 2);
+    expect(centerOf(row(false, true), 'black-body')).toBeCloseTo(ROW_WIDTH / 2);
+    // Les deux : symétriques autour du centre, côte à côte.
+    const both = row(true, true);
+    expect(centerOf(both, 'diamond') + centerOf(both, 'black-body')).toBeCloseTo(ROW_WIDTH);
+    expect(centerOf(both, 'black-body')).toBeGreaterThan(centerOf(both, 'diamond') + 2);
+  });
+
+  it('« Nouvelle partie » de la barre du haut lance un duel quand un duel est affiché', () => {
+    const model = {
+      version: '3.0.0',
+      view: 'game' as const,
+      newGameBlocked: true,
+      accountReady: false,
+      user: null,
+      theme: 'light' as const,
+    };
+    const training = headerHtml(model);
+    expect(training).toContain('data-action="new-game" disabled');
+    const duel = headerHtml({ ...model, duel: true });
+    expect(duel).toContain('class="tb-new" data-action="new-duel"');
+    // La limite de parties en cours ne concerne que l'entraînement.
+    expect(duel).not.toContain('disabled');
   });
 
   it('au survol d’un tir de l’IA, le trajet du rayon se dessine sur le plateau du joueur', () => {
