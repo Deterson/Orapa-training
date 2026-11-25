@@ -28,6 +28,22 @@ describe('partie en cours : tirs', () => {
     expect(session.shotCount).toBe(3);
   });
 
+  it("numère lasers et sondes en une seule suite, dans l'ordre de jeu", () => {
+    const session = new GameSession(mine);
+    const [first, second] = independentEntries(mine.placements, 2);
+    session.fire(first!);
+    session.probe('E4');
+    session.fire(second!);
+    session.probe('B6');
+    expect(session.shots.map((s) => s.n)).toEqual([1, 3]);
+    expect(session.probes.map((p) => p.n)).toEqual([2, 4]);
+    expect(session.shotCount).toBe(4);
+    // Redemander une réponse connue ne consomme aucun numéro.
+    session.probe('E4');
+    session.fire(first!);
+    expect(session.shotCount).toBe(4);
+  });
+
   it('ne compte pas deux fois le même repère', () => {
     const session = new GameSession(mine);
     const first = session.fire('1');

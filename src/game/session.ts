@@ -26,7 +26,7 @@ export type GameStatus = 'playing' | 'won' | 'lost' | 'abandoned';
 
 /** Résultat annoncé d'un tir. */
 export interface ShotRecord {
-  /** Numéro du tir, à partir de 1. */
+  /** Numéro du tir, à partir de 1 : une seule suite pour les lasers et les sondes, dans l'ordre de jeu. */
   n: number;
   entry: string;
   exit: string;
@@ -35,6 +35,7 @@ export interface ShotRecord {
 
 /** Réponse à une sonde de case. */
 export interface ProbeRecord {
+  /** Numéro du tir : la même suite que celle des lasers (voir `ShotRecord.n`). */
   n: number;
   /** Libellé de la case, par exemple « E4 ». */
   cell: string;
@@ -69,9 +70,25 @@ export interface SessionSnapshot {
   shots: string[];
   /** Cases sondées, dans l'ordre. */
   probes: string[];
+  /**
+   * Ordre de jeu des tirs : un caractère par tir, « L » (laser) ou « P » (sonde). Absent des anciennes
+   * sauvegardes (ou incohérent avec les listes) : on rejoue alors les lasers, puis les sondes.
+   */
+  order?: string;
   attempts: number;
   status: GameStatus;
   elapsedMs: number;
+}
+
+/** L'ordre est exploitable s'il compte autant de « L » et de « P » que de lasers et de sondes. */
+export function validOrder(
+  order: string | undefined,
+  lasers: number,
+  probes: number,
+): order is string {
+  if (order === undefined || !/^[LP]*$/.test(order)) return false;
+  const laserCount = [...order].filter((kind) => kind === 'L').length;
+  return laserCount === lasers && order.length - laserCount === probes;
 }
 
 export interface SessionOptions {
@@ -107,10 +124,19 @@ export class GameSession {
 
   /** Instantané pour la sauvegarde locale (voir SessionSnapshot). */
   toSnapshot(): SessionSnapshot {
+    // Les numéros forment une seule suite : trier tous les tirs par numéro redonne l'ordre de jeu.
+    const order = [
+      ...this.#shots.map((shot) => ({ n: shot.n, kind: 'L' })),
+      ...this.#probes.map((probe) => ({ n: probe.n, kind: 'P' })),
+    ]
+      .sort((a, b) => a.n - b.n)
+      .map((item) => item.kind)
+      .join('');
     return {
       mine: this.#mine,
       shots: this.#shots.map((shot) => shot.entry),
       probes: this.#probes.map((probe) => probe.cell),
+      order,
       attempts: this.#attempts,
       status: this.#status,
       elapsedMs: this.elapsedMs(),
@@ -121,8 +147,16 @@ export class GameSession {
   static fromSnapshot(snapshot: SessionSnapshot, options: SessionOptions = {}): GameSession {
     const session = new GameSession(snapshot.mine, options);
     // Rejeu fidèle : une ancienne sauvegarde peut contenir un tir et son trajet inverse (voir `fire`).
-    for (const entry of snapshot.shots) session.#fire(entry, false);
-    for (const cell of snapshot.probes) session.probe(cell);
+    const { shots, probes } = snapshot;
+    const order = validOrder(snapshot.order, shots.length, probes.length)
+      ? snapshot.order
+      : 'L'.repeat(shots.length) + 'P'.repeat(probes.length);
+    let nextShot = 0;
+    let nextProbe = 0;
+    for (const kind of order) {
+      if (kind === 'L') session.#fire(shots[nextShot++]!, false);
+      else session.probe(probes[nextProbe++]!);
+    }
     session.#attempts = snapshot.attempts;
     session.#elapsedBefore = snapshot.elapsedMs;
     session.#resumedAt = session.#now();
@@ -236,7 +270,7 @@ export class GameSession {
     if (already) return already;
 
     const { exit, color } = shoot(this.#mine.placements, entry);
-    const record: ShotRecord = { n: this.#shots.length + 1, entry: entry.label, exit, color };
+    const record: ShotRecord = { n: this.shotCount + 1, entry: entry.label, exit, color };
     this.#shots.push(record);
     return record;
   }
@@ -253,7 +287,7 @@ export class GameSession {
     if (already) return already;
 
     const record: ProbeRecord = {
-      n: this.#probes.length + 1,
+      n: this.shotCount + 1,
       cell: name,
       content: probeCell(this.#mine.placements, cell),
     };

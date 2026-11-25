@@ -147,6 +147,22 @@ export function ownBoardHtml(model: OwnBoardModel): string {
   return `<section class="own-board" aria-label="${t.duel.ownBoard}"><p class="own-title">${t.duel.ownBoard}</p>${ownBoardSvg(model)}</section>`;
 }
 
+export interface ResultBoardView {
+  title: string;
+  svg: string;
+}
+
+/**
+ * Résultat d'un duel : un plateau en grand et l'autre en vignette. La vignette est inerte (ni repères ni
+ * survol) : un seul bouton la recouvre, qui intervertit les deux.
+ */
+export function duelBoardsHtml(main: ResultBoardView, thumb: ResultBoardView): string {
+  return `<div class="duel-boards">
+    <section class="duel-main" aria-label="${main.title}"><p class="own-title">${main.title}</p>${main.svg}</section>
+    <section class="duel-thumb" aria-label="${thumb.title}"><p class="own-title">${thumb.title}</p><div inert>${thumb.svg}</div><button type="button" class="thumb-swap" data-action="swap-boards" aria-label="${t.duel.enlarge} : ${thumb.title}" title="${t.duel.enlarge}"></button></section>
+  </div>`;
+}
+
 export interface DuelBarModel {
   level: AiLevel;
   turn: Camp;

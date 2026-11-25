@@ -186,6 +186,7 @@ export const fr = {
     aiLastTurn: "Dernier tour de l'IA…",
     ownBoard: 'Votre plateau',
     aiBoard: "Plateau de l'IA",
+    enlarge: 'Agrandir',
     won: 'Gagné',
     lost: 'Perdu',
     draw: 'Égalité',

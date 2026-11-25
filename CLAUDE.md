@@ -241,8 +241,9 @@ propriétaire), **règle du livret** (une erreur = défaite ; si le premier à j
   s'affiche en petit au-dessus des outils**, avec les questions de l'IA marquées dessus. Pastille du tour (« À vous »,
   « L'IA joue… », « Dernier tour : proposez ») ; on ne tire que pendant son tour (redemander une réponse connue reste
   gratuit), on peut toujours noter et déplacer ses gemmes. **La graine d'un duel n'est jamais montrée** (elle donne le plateau
-  de l'IA). Résultat : Gagné / Perdu / Égalité, plateau de l'IA avec la proposition, plateau du joueur avec les questions et la
-  proposition de l'IA.
+  de l'IA). Résultat : Gagné / Perdu / Égalité ; **en grand à gauche** le plateau de l'IA avec la proposition, **en vignette à droite**
+  (au-dessous sur petit écran) le plateau du joueur avec les questions et la proposition de l'IA ; **toucher la vignette
+  intervertit les deux** (la vignette est inerte).
 - **Modèle** (`game/duel.ts`) : deux `GameSession` croisées ; l'IA ne reçoit que `knowledge('ai')` (réponses à ses
   propres questions). **L'IA ne triche jamais** : `game/ai/` n'importe le duel que pour des types (test qui lit ses sources).
 - **IA** (`game/ai/`) : `belief.ts` (échantillon de plateaux compatibles, Gibbs, budget en tirs simulés, reproductible),

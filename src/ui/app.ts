@@ -95,6 +95,7 @@ import { type AiClient, type AiDecision, createAiClient } from './aiClient';
 import {
   type DuelChoice,
   duelBarHtml,
+  duelBoardsHtml,
   duelOptionsModal,
   duelOutcomeText,
   duelStatusText,
@@ -127,6 +128,8 @@ interface State {
   hypothesis: ShotResult | null;
   /** Laser tiré après la fin de la partie, dans la mine révélée. */
   explored: ShotResult | null;
+  /** Résultat d'un duel : le plateau du joueur est en grand, celui de l'IA en vignette. */
+  resultSwapped: boolean;
   notes: NotesHistory;
   /** Outil actif ; null = jouer (tirer, sonder, déplacer les gemmes). */
   tool: Tool | null;
@@ -356,6 +359,7 @@ export function startApp(
     selectedGem: null,
     hypothesis: null,
     explored: null,
+    resultSwapped: false,
     notes: newHistory(),
     tool: null,
     ink: 'ink',
@@ -420,10 +424,11 @@ export function startApp(
           probes: compareWithProbes(state.solution, session.probes),
         }
       : null;
-    // Lasers puis sondes, dans la même liste de cartes.
+    // Lasers et sondes dans la même liste de cartes, dans l'ordre de jeu (une seule suite de numéros).
     const cards = [
-      ...shots.map((shot) =>
-        shotCardHtml(
+      ...shots.map((shot) => ({
+        n: shot.n,
+        html: shotCardHtml(
           shot,
           {
             selected: state.selected === shot.n,
@@ -432,15 +437,18 @@ export function startApp(
           },
           describe(shot),
         ),
-      ),
-      ...(session?.probes ?? []).map((probe) =>
-        probeCardHtml(probe, {
+      })),
+      ...(session?.probes ?? []).map((probe) => ({
+        n: probe.n,
+        html: probeCardHtml(probe, {
           selected: state.selectedProbe === probe.cell,
           fresh: visibleFresh().probe === probe.cell,
           wrong: verdict?.probes.get(probe.cell) === false,
         }),
-      ),
-    ];
+      })),
+    ]
+      .sort((a, b) => a.n - b.n)
+      .map((card) => card.html);
     const list = cards.length ? `<ol class="history" aria-label="Tirs">${cards.join('')}</ol>` : '';
     // La liste défile dans `.scroll-body` (barre du navigateur cachée) ; la barre légère est en surimpression.
     return `<aside class="play-history scroll-area">
@@ -525,8 +533,9 @@ export function startApp(
   };
 
   /**
-   * Résultat du duel : Gagné, Perdu ou Égalité, le plateau de l'IA avec la proposition du joueur (détail dans
-   * l'historique), et le plateau du joueur avec les questions et la proposition de l'IA.
+   * Résultat du duel : Gagné, Perdu ou Égalité. En grand, le plateau de l'IA avec la proposition du joueur
+   * (détail dans l'historique) ; en vignette à droite, le plateau du joueur avec les questions et la
+   * proposition de l'IA. Toucher la vignette intervertit les deux.
    */
   const duelResultPanel = (duel: Duel, session: GameSession): string => {
     const revealed = duel.reveal();
@@ -535,33 +544,33 @@ export function startApp(
     const diffs = compareSolution(revealed.ai, proposal);
     const selectedShot = session.shots.find((shot) => shot.n === state.selected);
     const aiShots = duel.aiQuestions.shots.length + duel.aiQuestions.probes.length;
+    const ai = {
+      title: t.duel.aiBoard,
+      svg: resultBoardSvg(diffs, {
+        shots: session.shots,
+        probes: session.probes,
+        explored: state.explored,
+        simulated: selectedShot ? simulateOnProposal(selectedShot.entry) : null,
+        selectedShot: state.selected,
+        selectedProbe: state.selectedProbe,
+      }),
+    };
+    const own = {
+      title: t.duel.ownBoard,
+      svg: ownBoardSvg({
+        board: revealed.player,
+        shots: duel.aiQuestions.shots,
+        probes: duel.aiQuestions.probes,
+        fresh: { shot: null, probe: null },
+        guess: revealed.guesses.ai,
+      }),
+    };
+    const [main, thumb] = state.resultSwapped ? [own, ai] : [ai, own];
     return `
       <div class="result is-${status}">
         <h2>${duelOutcomeText(status)}</h2>
         <p class="result-meta">${session.shotCount} tir${plural(session.shotCount, '', 's')} · IA ${aiShots} · ${formatTime(session.elapsedMs())}</p>
-        <div class="duel-boards">
-          <section aria-label="${t.duel.aiBoard}">
-            <p class="own-title">${t.duel.aiBoard}</p>
-            ${resultBoardSvg(diffs, {
-              shots: session.shots,
-              probes: session.probes,
-              explored: state.explored,
-              simulated: selectedShot ? simulateOnProposal(selectedShot.entry) : null,
-              selectedShot: state.selected,
-              selectedProbe: state.selectedProbe,
-            })}
-          </section>
-          <section aria-label="${t.duel.ownBoard}">
-            <p class="own-title">${t.duel.ownBoard}</p>
-            ${ownBoardSvg({
-              board: revealed.player,
-              shots: duel.aiQuestions.shots,
-              probes: duel.aiQuestions.probes,
-              fresh: { shot: null, probe: null },
-              guess: revealed.guesses.ai,
-            })}
-          </section>
-        </div>
+        ${duelBoardsHtml(main, thumb)}
         ${state.explored ? `<p class="hypo">${outcomeHtml(state.explored)}</p>` : ''}
         <div class="actions">
           <button type="button" data-action="new-duel">${t.duel.start}</button>
@@ -1005,7 +1014,7 @@ export function startApp(
     root.innerHTML = page(
       `${gameBar}
         ${store.available ? '' : `<p class="warning" role="status">${t.hints.storageOff}</p>`}
-        <div class="play${showsResult ? ' is-result' : ''}">
+        <div class="play${showsResult ? (state.duel ? ' is-result is-duel' : ' is-result') : ''}">
           ${historyPanel(session)}
           <section class="play-center" id="plateau" tabindex="-1" aria-label="Plateau">
             ${center}
@@ -1610,6 +1619,7 @@ export function startApp(
     state.confirm = null;
     state.ask = null;
     state.tool = null;
+    state.resultSwapped = false;
     if (state.duel) {
       // Duel terminé : plus rien à reprendre ; l'IA s'arrête.
       duelStore.clear();
@@ -2367,6 +2377,11 @@ export function startApp(
           return;
         }
         return openOptions();
+      case 'swap-boards':
+        state.resultSwapped = !state.resultSwapped;
+        render();
+        root.querySelector<HTMLElement>('[data-action="swap-boards"]')?.focus();
+        return;
       case 'new-duel':
         // Le duel en cours, ou la partie d'entraînement d'un joueur sans compte, serait perdu.
         if ((state.account === null || state.duel !== null) && inProgress()) {

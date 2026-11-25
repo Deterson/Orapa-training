@@ -343,6 +343,7 @@ Une ligne par version, dans l'ordre.
 - **v2.0.27** : sur grand écran, la place de la seconde colonne de l'historique est réservée (vide) dès le premier tir : rien ne bouge au passage à deux colonnes.
 - **v3.0.0** : livraison de la v3 (étapes v2.1 à v2.7) : duel contre l'IA à trois niveaux, éditeur de plateau et code de partage, sauvegarde et historique des duels, mode daltonien.
 - **v3.0.1** : IA nettement plus forte, surtout avec les extensions (Expert 73 % → 97 %) : poses impossibles écartées avant l'échantillonnage, budgets de calcul relevés, réflexion pendant le tour du joueur ; banc d'essai `tests/bench/aiBench.test.ts`.
+- **v3.0.2** : résultat d'un duel : plateau de l'IA en grand, le sien en vignette à droite (la toucher les intervertit).
 
 ## Questions ouvertes
 

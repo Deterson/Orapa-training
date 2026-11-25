@@ -1980,15 +1980,60 @@ button.big {
   font-size: 0.85rem;
 }
 
-/* Résultat du duel : le plateau de l'IA et celui du joueur côte à côte. */
+/*
+ * Résultat du duel : un plateau en grand (celui de l'IA d'abord) et l'autre en vignette à droite, au-dessous
+ * sur petit écran. La grande grille est bornée par la hauteur de la fenêtre.
+ */
 .duel-boards {
   display: grid;
   gap: 16px;
+  align-items: start;
+}
+
+.duel-main {
+  min-width: 0;
+}
+
+.duel-thumb {
+  position: relative;
+  justify-self: end;
+  width: 7rem;
+}
+
+.thumb-swap {
+  position: absolute;
+  inset: -4px;
+  width: auto;
+  min-height: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.thumb-swap:hover,
+.thumb-swap:focus-visible {
+  border-color: var(--accent);
 }
 
 @media (min-width: 40rem) {
   .duel-boards {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: minmax(0, max(24rem, calc((100dvh - 20rem) * 1.2))) 9rem;
+  }
+
+  .duel-thumb {
+    width: 9rem;
+  }
+}
+
+@media (min-width: 56rem) {
+  .play.is-result.is-duel {
+    grid-template-columns: 12rem minmax(0, 64rem);
+  }
+
+  .play.is-result.is-duel[data-hist-fit='shift'] {
+    grid-template-columns: calc(24rem + 6px) minmax(0, 64rem);
   }
 }
 

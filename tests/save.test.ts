@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { generateMine } from '../src/game/generate';
-import { type SaveData, SAVE_VERSION, parseSave } from '../src/game/save';
+import { type SaveData, SAVE_VERSION, parseSave, parseSnapshot } from '../src/game/save';
 import { GameSession } from '../src/game/session';
 import { dropGem, emptySolution, rotateGem } from '../src/game/solution';
 import { addStroke, emptyNotes, toggleMark } from '../src/game/notes';
@@ -47,6 +47,41 @@ describe('instantané de partie', () => {
     expect(restored.probes).toEqual(original.probes);
     expect(restored.shotCount).toBe(3);
     expect(restored.seed).toBe(original.seed);
+  });
+
+  it("conserve l'ordre entre lasers et sondes, et donc leurs numéros", () => {
+    const original = new GameSession(mine);
+    original.probe('E4');
+    original.fire('1');
+    original.probe('B6');
+    original.fire('I');
+    const snapshot = original.toSnapshot();
+    expect(snapshot.order).toBe('PLPL');
+    const restored = GameSession.fromSnapshot(JSON.parse(JSON.stringify(snapshot)));
+    expect(restored.shots).toEqual(original.shots);
+    expect(restored.probes).toEqual(original.probes);
+    expect(restored.shots.map((s) => s.n)).toEqual([2, 4]);
+    expect(restored.probes.map((p) => p.n)).toEqual([1, 3]);
+  });
+
+  it("relit une ancienne sauvegarde sans ordre : lasers d'abord, puis sondes", () => {
+    const original = new GameSession(mine);
+    original.fire('1');
+    original.probe('E4');
+    const { order: _order, ...legacy } = original.toSnapshot();
+    void _order;
+    const restored = GameSession.fromSnapshot(legacy);
+    expect(restored.shots.map((s) => s.n)).toEqual([1]);
+    expect(restored.probes.map((p) => p.n)).toEqual([2]);
+  });
+
+  it('refuse un ordre incohérent avec les listes', () => {
+    const original = new GameSession(mine);
+    original.fire('1');
+    original.probe('E4');
+    const snapshot = { ...original.toSnapshot(), order: 'LL' };
+    expect(parseSnapshot(JSON.parse(JSON.stringify(snapshot)))).toBeNull();
+    expect(parseSnapshot(JSON.parse(JSON.stringify({ ...snapshot, order: 'LP' })))).not.toBeNull();
   });
 
   it('peut continuer à jouer après la reprise', () => {

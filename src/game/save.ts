@@ -8,7 +8,7 @@ import type { Mine } from './generate';
 import { ALL_GEM_IDS, BASE_GEM_IDS, GEM_SHAPES, type GemId, type Placement } from './gems';
 import type { CellMark, Ink, Notes, Stroke } from './notes';
 import { validatePlacements } from './placement';
-import { MAX_ATTEMPTS, type GameStatus, type SessionSnapshot } from './session';
+import { MAX_ATTEMPTS, validOrder, type GameStatus, type SessionSnapshot } from './session';
 import type { Solution } from './solution';
 
 /** À incrémenter quand le format change de façon incompatible : l'ancienne sauvegarde est alors ignorée. */
@@ -93,7 +93,21 @@ export function parseSnapshot(value: unknown): SessionSnapshot | null {
   if (!isInt(attempts) || attempts < 0 || attempts > MAX_ATTEMPTS) return null;
   if (typeof status !== 'string' || !STATUSES.includes(status as GameStatus)) return null;
   if (!isFiniteNumber(elapsedMs) || elapsedMs < 0) return null;
-  return { mine, shots, probes, attempts, status: status as GameStatus, elapsedMs };
+  const snapshot: SessionSnapshot = {
+    mine,
+    shots,
+    probes,
+    attempts,
+    status: status as GameStatus,
+    elapsedMs,
+  };
+  // Facultatif (absent des anciennes sauvegardes) ; s'il est là, il doit être cohérent avec les listes.
+  const order = value['order'];
+  if (order !== undefined) {
+    if (typeof order !== 'string' || !validOrder(order, shots.length, probes.length)) return null;
+    snapshot.order = order;
+  }
+  return snapshot;
 }
 
 /** La solution doit porter exactement sur les gemmes de la partie (`gems`). */
