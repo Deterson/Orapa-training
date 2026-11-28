@@ -45,15 +45,25 @@ import {
   type NotesHistory,
   addStroke,
   cellAt,
+  cellsAlong,
   commit,
   emptyNotes,
   eraseAt,
   newHistory,
   redo,
-  toggleMark,
+  setEmpty,
   undo,
 } from '../game/notes';
-import { type Tool, footerHtml, isDrawingTool, toolsHtml } from './notesBoard';
+import {
+  INKS,
+  type SideTab,
+  type Tool,
+  fireBarHtml,
+  footerHtml,
+  isDrawingTool,
+  restingTool,
+  tabsHtml,
+} from './notesBoard';
 import { notesLayerSvg } from './notesLayer';
 import type { Pending } from './board';
 import { currentTheme, toggleTheme } from './theme';
@@ -133,6 +143,10 @@ interface State {
   notes: NotesHistory;
   /** Outil actif ; null = jouer (tirer, sonder, déplacer les gemmes). */
   tool: Tool | null;
+  /** Onglet ouvert de la colonne de droite. */
+  tab: SideTab;
+  /** Le crayon trace des lignes droites. */
+  straight: boolean;
   ink: Ink;
   /** Fenêtre modale ouverte : résumé d'un tir, ou remplacement de la partie en cours. */
   ask: Ask | null;
@@ -362,6 +376,8 @@ export function startApp(
     resultSwapped: false,
     notes: newHistory(),
     tool: null,
+    tab: 'gems',
+    straight: false,
     ink: 'ink',
     ask: null,
     pending: null,
@@ -472,7 +488,7 @@ export function startApp(
     });
   };
 
-  /** Colonne de droite : outils, gemmes à placer, état de la solution et « Soumettre » (en vert). */
+  /** Colonne de droite : onglets « Gemmes » et « Crayon » ; en duel, le plateau du joueur dessous. */
   const sidePanel = (session: GameSession): string => {
     const issues = solutionIssues(state.solution);
     const matches = compareWithShots(state.solution, session.shots);
@@ -480,19 +496,25 @@ export function startApp(
     const placed = placedGems(state.solution).length;
     const total = Object.keys(state.solution).length;
     const status = `${placed}/${total}${session.shots.length ? ` · ${matching}/${session.shots.length} tirs` : ''}`;
-    const hypothesis = state.hypothesis
-      ? `<p class="hypo">${outcomeHtml(state.hypothesis)}</p>`
-      : '';
-    return `<aside class="play-side">
-        ${toolsHtml({ tool: state.tool, ink: state.ink })}
-        ${ownBoardPanel()}
-        ${trayHtml({ solution: state.solution, selected: state.selectedGem, issues }, state.duel ? 'row' : 'panel')}
+    const gems = `${trayHtml({ solution: state.solution, selected: state.selectedGem, issues }, state.duel ? 'row' : 'panel')}
         <div class="status-row">
           <p class="status">${status}</p>
           <button type="button" class="ghost reset-btn" data-action="reset-gems"${placed ? '' : ' disabled'}>${t.actions.reset}</button>
-        </div>
-        ${hypothesis}
-        ${actionsPanel(session)}
+        </div>`;
+    return `<aside class="play-side">
+        ${tabsHtml({
+          tab: state.tab,
+          tool: state.tool,
+          ink: state.ink,
+          straight: state.straight,
+          history: state.notes,
+          gems,
+          simulation: state.hypothesis
+            ? `<p class="hypo">${outcomeHtml(state.hypothesis)}</p>`
+            : '',
+          fixed: state.duel !== null,
+        })}
+        ${ownBoardPanel()}
       </aside>`;
   };
 
@@ -727,12 +749,10 @@ export function startApp(
 
   /** Colonne d'outils à droite de la grille en plein écran. */
   const immersiveHud = (session: GameSession): string => {
-    const inks = (['ink', 'black', 'red', 'yellow', 'blue'] as const)
-      .map(
-        (name) =>
-          `<button type="button" class="ink" data-ink="${name}" aria-pressed="${state.ink === name}" aria-label="Encre ${INK_LABEL[name]}"><span style="background:${INK_COLOR[name]}" aria-hidden="true"></span></button>`,
-      )
-      .join('');
+    const inks = INKS.map(
+      (name) =>
+        `<button type="button" class="ink" data-ink="${name}" aria-pressed="${state.ink === name}" aria-label="Encre ${INK_LABEL[name]}"><span style="background:${INK_COLOR[name]}" aria-hidden="true"></span></button>`,
+    ).join('');
     const count = session.shotCount;
     return `
       <aside class="immersive-hud" aria-label="Outils">
@@ -963,7 +983,7 @@ export function startApp(
         ? state.duel
           ? duelResultPanel(state.duel, session)
           : resultPanel(session)
-        : `${playBoardSvg({
+        : `${fireBarHtml(state.tool, session.finished)}${playBoardSvg({
             solution: state.solution,
             selected: state.selectedGem,
             issues: solutionIssues(state.solution),
@@ -979,7 +999,11 @@ export function startApp(
             cursor: state.cursor,
             pending: state.pending,
             fresh: visibleFresh(),
-          })}${footerHtml({ history: state.notes, showNotes: state.showNotes, showGems: state.showGems })}`;
+          })}${footerHtml({
+            showNotes: state.showNotes,
+            showGems: state.showGems,
+            actions: actionsPanel(session),
+          })}`;
     } else {
       center = `<p class="placeholder" role="status">${
         state.phase === 'error' ? 'Échec de la génération.' : 'Génération…'
@@ -1059,6 +1083,13 @@ export function startApp(
     enterView(view);
   };
 
+  /** Revient au jeu : onglet « Gemmes », aucun outil actif, crayon à main levée. */
+  const resetTools = (): void => {
+    state.tool = null;
+    state.tab = 'gems';
+    state.straight = false;
+  };
+
   /** Remet une partie sauvegardée en mémoire (chronomètre en pause tant qu'on n'est pas sur la vue Partie). */
   const loadSave = (save: SaveData, id?: string): void => {
     stopDuel();
@@ -1082,7 +1113,7 @@ export function startApp(
     state.pending = null;
     state.fresh = { shot: null, probe: null };
     state.confirm = null;
-    state.tool = null;
+    resetTools();
     state.phase = 'ready';
     writeSeedToUrl(state.session.seed, extensionsOf(state.session.gems));
   };
@@ -1108,7 +1139,7 @@ export function startApp(
     state.pending = null;
     state.fresh = { shot: null, probe: null };
     state.confirm = null;
-    state.tool = null;
+    resetTools();
     state.notice = '';
     navigate('game');
     // Laisse le navigateur afficher « Génération… » avant le calcul de la mine.
@@ -1213,8 +1244,9 @@ export function startApp(
     const run = ++aiRun;
     state.aiThinking = true;
     // Seule la pastille du tour change : un affichage complet relancerait l'animation du tir qui vient d'être fait.
-    const chip = root.querySelector('.turn-chip');
+    const chip = root.querySelector<HTMLElement>('.turn-chip');
     if (chip) {
+      chip.hidden = false;
       chip.textContent = duelStatusText({
         level: duel.level,
         turn: duel.turn,
@@ -1618,7 +1650,7 @@ export function startApp(
     clearSeedFromUrl();
     state.confirm = null;
     state.ask = null;
-    state.tool = null;
+    resetTools();
     state.resultSwapped = false;
     if (state.duel) {
       // Duel terminé : plus rien à reprendre ; l'IA s'arrête.
@@ -1713,7 +1745,7 @@ export function startApp(
       state.fresh = { shot: null, probe: null };
       state.aiFresh = { shot: null, probe: null };
       state.confirm = null;
-      state.tool = null;
+      resetTools();
       state.notice = '';
       state.phase = 'ready';
       state.ai = createAiClient({ level: duel.level, seed, gems: duel.gems });
@@ -1752,7 +1784,7 @@ export function startApp(
     state.fresh = { shot: null, probe: null };
     state.aiFresh = { shot: null, probe: null };
     state.confirm = null;
-    state.tool = null;
+    resetTools();
     state.phase = 'ready';
     state.ai = createAiClient({ level: duel.level, seed: duel.seed, gems: duel.gems });
   };
@@ -2022,36 +2054,48 @@ export function startApp(
     window.addEventListener('pointercancel', onCancel);
   };
 
-  /** Crayon, gomme et marques de cases sur la grille de notes. */
-  const beginNotes = (event: PointerEvent, tool: 'pencil' | 'line' | 'eraser' | 'empty'): void => {
+  /** Crayon (main levée ou ligne droite), gomme et cases « vides » sur la grille de notes. */
+  const beginNotes = (event: PointerEvent, tool: 'pencil' | 'eraser' | 'empty'): void => {
     const board = (): SVGSVGElement | null => root.querySelector<SVGSVGElement>('.notes-svg');
     const point = (e: PointerEvent): NotePoint => {
       const svg = board();
       return svg ? toBoardPoint(svg, e.clientX, e.clientY) : [0, 0];
     };
     const start = point(event);
-    if (cellAt(start) === null) return;
+    const startCell = cellAt(start);
+    if (startCell === null) return;
     event.preventDefault();
     const { ink } = state;
+    const straight = tool === 'pencil' && state.straight && !state.immersive;
     const base = state.notes;
     let moved = false;
     const points: NotePoint[] = [start];
     let working = base.present;
 
-    const eraseTo = (p: NotePoint): void => {
-      const next = eraseAt(working, p);
+    const showWorking = (next: typeof working): void => {
       if (next === working) return;
       working = next;
       state.notes = { ...base, present: working };
       const layer = root.querySelector('#note-layer');
       if (layer) layer.innerHTML = notesLayerSvg(working);
     };
+    const eraseTo = (p: NotePoint): void => showWorking(eraseAt(working, p));
+    // « Vide » : la première case décide du geste (marquer, ou démarquer si elle l'était déjà), puis toutes
+    // les cases traversées suivent. Tout le glissement s'annule d'un seul coup.
+    const marking = base.present.marks[startCell] !== 'empty';
+    let swept: NotePoint = start;
+    const sweepTo = (p: NotePoint): void => {
+      const cells = cellsAlong(swept, p);
+      swept = p;
+      showWorking(setEmpty(working, cells, marking));
+    };
     if (tool === 'eraser') eraseTo(start);
+    if (tool === 'empty') sweepTo(start);
 
     const onMove = (e: PointerEvent): void => {
       const p = point(e);
       if (Math.hypot(p[0] - start[0], p[1] - start[1]) > 0.15) moved = true;
-      if (tool === 'line') {
+      if (straight) {
         // Ligne droite : du point de départ au pointeur, dans la grille.
         const inside: NotePoint = [
           Math.min(Math.max(p[0], 0), GRID_COLS),
@@ -2074,31 +2118,31 @@ export function startApp(
           ?.setAttribute('points', points.map(([x, y]) => `${x},${y}`).join(' '));
       } else if (tool === 'eraser') {
         eraseTo(p);
+      } else if (tool === 'empty') {
+        sweepTo(p);
       }
     };
-    const finish = (e: PointerEvent, cancelled: boolean): void => {
+    const finish = (cancelled: boolean): void => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onCancel);
       state.notes = base;
       if (!cancelled) {
-        if (tool === 'pencil' || (tool === 'line' && moved)) {
+        // Une ligne droite sans glissement ne trace rien.
+        if (tool === 'pencil' && (!straight || moved)) {
           const rounded = points.map(([x, y]): NotePoint => [
             Math.round(x * 100) / 100,
             Math.round(y * 100) / 100,
           ]);
           state.notes = commit(base, addStroke(base.present, { ink, points: rounded }));
-        } else if (tool === 'eraser') {
+        } else if (tool !== 'pencil') {
           state.notes = commit(base, working);
-        } else if (tool === 'empty' && !moved) {
-          const cell = cellAt(point(e));
-          if (cell) state.notes = commit(base, toggleMark(base.present, cell, 'empty'));
         }
       }
       render();
     };
-    const onUp = (e: PointerEvent): void => finish(e, false);
-    const onCancel = (e: PointerEvent): void => finish(e, true);
+    const onUp = (): void => finish(false);
+    const onCancel = (): void => finish(true);
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onCancel);
@@ -2225,21 +2269,17 @@ export function startApp(
         .querySelectorAll('.gem-g.is-selected')
         .forEach((element) => element.classList.remove('is-selected'));
     }
-    // Un clic hors de la grille, des outils de notes, du pied de grille et des fenêtres modales met en
-    // mode gemmes (fin du dessin).
-    if (
-      isDrawingTool(state.tool) &&
-      !state.immersive &&
-      !target.closest('.play-svg, .tools, .board-foot, .modal-backdrop')
-    ) {
-      state.tool = null;
-      render();
-    }
-    const mode = target.closest<HTMLElement>('[data-mode]')?.dataset['mode'];
-    if (mode === 'gems') {
-      state.tool = null;
+    const sidetab = target.closest<HTMLElement>('[data-sidetab]')?.dataset['sidetab'];
+    if (sidetab === 'gems' || sidetab === 'pencil') {
+      state.tab = sidetab;
+      state.tool = restingTool(sidetab);
+      state.selectedGem = null;
       state.hypothesis = null;
-      return render();
+      // Dessiner sur des notes masquées ne se verrait pas.
+      if (isDrawingTool(state.tool)) state.showNotes = true;
+      render();
+      root.querySelector<HTMLElement>(`[data-sidetab="${sidetab}"]`)?.focus();
+      return;
     }
     if (target.hasAttribute('data-modal-backdrop')) return closeAsk(false);
     if (target.hasAttribute('data-options-backdrop')) {
@@ -2266,8 +2306,8 @@ export function startApp(
     }
     const tool = target.closest<HTMLElement>('[data-tool]')?.dataset['tool'];
     if (tool) {
-      // Cliquer l'outil actif le désactive : on revient au jeu.
-      state.tool = state.tool === tool ? null : (tool as Tool);
+      // Cliquer l'outil actif le désactive : on revient au crayon ou au jeu, selon l'onglet.
+      state.tool = state.tool === tool ? restingTool(state.tab) : (tool as Tool);
       state.selectedGem = null;
       state.hypothesis = null;
       // Dessiner sur des notes masquées ne se verrait pas.
@@ -2277,8 +2317,12 @@ export function startApp(
     const ink = target.closest<HTMLElement>('[data-ink]')?.dataset['ink'];
     if (ink) {
       state.ink = ink as Ink;
-      if (state.immersive) state.itool = 'pencil';
-      else if (state.tool !== 'pencil' && state.tool !== 'line') state.tool = 'pencil';
+      if (state.immersive) {
+        state.itool = 'pencil';
+      } else {
+        state.tool = 'pencil';
+        state.tab = 'pencil';
+      }
       state.showNotes = true;
       state.hypothesis = null;
       return render();
@@ -2311,6 +2355,13 @@ export function startApp(
     }
     const action = target.closest<HTMLElement>('[data-action]')?.dataset['action'];
     switch (action) {
+      case 'toggle-line':
+        // Depuis un autre outil, le bouton reprend le crayon en ligne droite.
+        state.straight = state.tool === 'pencil' ? !state.straight : true;
+        state.tool = 'pencil';
+        state.selectedGem = null;
+        state.showNotes = true;
+        return render();
       case 'reset-gems':
         // Toutes les gemmes retournent dans la réserve ; aucune n'est plus sélectionnée.
         return editSolution(resetSolution(solutionInUse()), null);

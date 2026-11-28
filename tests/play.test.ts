@@ -2,7 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { newHistory } from '../src/game/notes';
 import { emptySolution, rotateGem } from '../src/game/solution';
 import { EXTENSION_GEM_IDS, BASE_GEM_IDS, type GemId } from '../src/game/gems';
-import { footerHtml, isDrawingTool, toolsHtml } from '../src/ui/notesBoard';
+import {
+  type TabsView,
+  fireBarHtml,
+  footerHtml,
+  isDrawingTool,
+  restingTool,
+  tabsHtml,
+} from '../src/ui/notesBoard';
 import type { Pending } from '../src/ui/board';
 import { playBoardSvg } from '../src/ui/playBoard';
 import { gemButtonsSvg, trayHtml } from '../src/ui/solutionBoard';
@@ -26,83 +33,128 @@ const baseView = {
   fresh: { shot: null as number | null, probe: null as string | null },
 };
 
-describe('outils de notes', () => {
-  it('propose tir, crayon, ligne droite, gomme, vide et simulation, sans les anciennes marques', () => {
-    const html = toolsHtml({ tool: null, ink: 'ink' });
-    for (const tool of ['fire', 'pencil', 'line', 'eraser', 'empty', 'simulate']) {
-      expect(html).toContain(`data-tool="${tool}"`);
-    }
-    for (const gone of ['red', 'yellow', 'blue', 'white', 'maybe']) {
-      expect(html).not.toContain(`data-tool="${gone}"`);
-    }
-    expect(html).not.toContain('>?<');
+describe('onglets « Gemmes » et « Crayon »', () => {
+  const tabs = (view: Partial<TabsView> = {}): string =>
+    tabsHtml({
+      tab: 'gems',
+      tool: null,
+      ink: 'ink',
+      straight: false,
+      history: newHistory(),
+      gems: '<svg class="tray-svg"></svg>',
+      simulation: '',
+      fixed: false,
+      ...view,
+    });
+  /** Contenu d'un onglet. */
+  const panel = (html: string, name: 'gems' | 'pencil'): string => {
+    const start = html.indexOf(`id="panel-${name}"`);
+    const next = html.indexOf('id="panel-pencil"');
+    return name === 'gems' ? html.slice(start, next) : html.slice(start);
+  };
+
+  it('deux onglets ; seul l’onglet choisi se voit', () => {
+    const html = tabs({ tab: 'pencil', tool: 'pencil' });
+    expect(html).toMatch(/data-sidetab="gems" aria-selected="false"[^>]*>Gemmes</);
+    expect(html).toMatch(/data-sidetab="pencil" aria-selected="true"[^>]*>Crayon</);
+    expect(html).toContain('class="tab-panel is-hidden" role="tabpanel" id="panel-gems"');
+    expect(html).toContain('class="tab-panel" role="tabpanel" id="panel-pencil"');
   });
 
-  it('le bouton « Tir » est à gauche de « Gemmes », « Crayon » et « Ligne droite »', () => {
-    const html = toolsHtml({ tool: null, ink: 'ink' });
-    const at = (needle: string): number => html.indexOf(needle);
-    expect(at('data-tool="fire"')).toBeLessThan(at('data-mode="gems"'));
-    expect(at('data-mode="gems"')).toBeLessThan(at('data-tool="pencil"'));
-    expect(at('data-tool="pencil"')).toBeLessThan(at('data-tool="line"'));
-    expect(toolsHtml({ tool: 'fire', ink: 'ink' })).toMatch(/data-tool="fire" aria-pressed="true"/);
+  it('l’onglet « Gemmes » porte la réserve puis « Simuler » ; « Tir » n’est pas dans les onglets', () => {
+    const gems = panel(tabs(), 'gems');
+    expect(gems.indexOf('tray-svg')).toBeLessThan(gems.indexOf('data-tool="simulate"'));
+    expect(tabs()).not.toContain('data-tool="fire"');
   });
 
-  it('la gomme n’est plus un bouton texte : une icône à droite des couleurs', () => {
-    const html = toolsHtml({ tool: null, ink: 'ink' });
+  it('l’onglet « Crayon » porte les outils de dessin, annuler / rétablir / effacer en bas', () => {
+    const pencil = panel(tabs(), 'pencil');
+    for (const needle of ['data-ink="ink"', 'data-tool="eraser"', 'data-tool="empty"']) {
+      expect(pencil).toContain(needle);
+      expect(pencil.indexOf(needle)).toBeLessThan(pencil.indexOf('data-action="undo"'));
+    }
+    for (const action of ['undo', 'redo', 'clear-notes']) {
+      expect(pencil).toMatch(new RegExp(`data-action="${action}"[^>]*disabled`));
+    }
+    expect(panel(tabs(), 'gems')).not.toContain('data-action="undo"');
+  });
+
+  it('propose les encres sans le noir : « auto » prend la couleur qu’elle dessine', () => {
+    const html = tabs({ tool: 'pencil', ink: 'red' });
+    for (const ink of ['ink', 'red', 'yellow', 'blue']) expect(html).toContain(`data-ink="${ink}"`);
+    expect(html).not.toContain('data-ink="black"');
+    expect(html).toContain('class="ink-auto"');
+    expect(html).toMatch(/data-ink="red" aria-pressed="true"/);
+    // Avec un autre outil que le crayon, aucune encre n'est enfoncée.
+    expect(tabs({ tool: 'eraser', ink: 'red' })).toMatch(/data-ink="red" aria-pressed="false"/);
+  });
+
+  it('« Ligne droite » est une bascule du crayon, montrée par un trait et non par du texte', () => {
+    const on = tabs({ tool: 'pencil', straight: true });
+    expect(on).toMatch(
+      /data-action="toggle-line" aria-pressed="true" aria-label="Ligne droite"[^>]*><svg/,
+    );
+    expect(on).not.toContain('>Ligne droite<');
+    expect(on).not.toContain('data-tool="line"');
+    expect(tabs({ tool: 'pencil' })).toMatch(/data-action="toggle-line" aria-pressed="false"/);
+    expect(tabs({ tool: 'empty', straight: true })).toMatch(
+      /data-action="toggle-line" aria-pressed="false"/,
+    );
+  });
+
+  it('la gomme est une icône à droite des couleurs', () => {
+    const html = tabs();
     expect(html).not.toContain('>Gomme<');
     expect(html).toMatch(/data-tool="eraser"[^>]*aria-label="Gomme"[^>]*><svg/);
     expect(html.indexOf('data-ink="blue"')).toBeLessThan(html.indexOf('data-tool="eraser"'));
-    // Dans la rangée des couleurs, après la dernière.
-    const inkRow = html.slice(html.indexOf('ink-row'), html.indexOf('data-tool="empty"'));
-    expect(inkRow).toContain('data-tool="eraser"');
+  });
+
+  it('en duel les deux onglets gardent la même hauteur', () => {
+    expect(tabs({ fixed: true })).toContain('side-tabs is-fixed');
+    expect(tabs()).not.toContain('is-fixed');
   });
 
   it('la classe du bouton gomme n’entre pas en collision avec celle de la grille (tool-eraser)', () => {
     // La grille porte « tool-<outil> » : un bouton qui réutiliserait « tool-eraser » recevrait les mêmes
     // règles CSS que la grille, et inversement (la grille rétrécissait à la taille d'un bouton).
-    const tools = toolsHtml({ tool: 'eraser', ink: 'ink' });
-    expect(tools).not.toContain('tool-eraser');
+    expect(tabs({ tool: 'eraser' })).not.toContain('tool-eraser');
     expect(playBoardSvg({ ...baseView, tool: 'eraser' })).toContain('tool-eraser');
   });
 
-  it('le bouton « Gemmes » précède « Crayon » et marque le mode gemmes', () => {
-    const none = toolsHtml({ tool: null, ink: 'ink' });
-    expect(none.indexOf('data-mode="gems"')).toBeLessThan(none.indexOf('data-tool="pencil"'));
-    expect(none).toMatch(/data-mode="gems" aria-pressed="true"/);
-    expect(toolsHtml({ tool: 'pencil', ink: 'ink' })).toMatch(
-      /data-mode="gems" aria-pressed="false"/,
-    );
+  it('désactiver un outil ramène au crayon sur l’onglet « Crayon », au jeu sinon', () => {
+    expect(restingTool('pencil')).toBe('pencil');
+    expect(restingTool('gems')).toBeNull();
   });
 
-  it('propose les encres, noir compris', () => {
-    const html = toolsHtml({ tool: 'pencil', ink: 'black' });
-    for (const ink of ['ink', 'black', 'red', 'yellow', 'blue']) {
-      expect(html).toContain(`data-ink="${ink}"`);
-    }
-    expect(html).toMatch(/data-ink="black" aria-pressed="true"/);
-    expect(html).toMatch(/data-tool="pencil" aria-pressed="true"/);
-  });
-
-  it('seuls crayon, ligne, gomme et vide dessinent', () => {
+  it('seuls crayon, gomme et vide dessinent', () => {
     expect(isDrawingTool(null)).toBe(false);
     expect(isDrawingTool('simulate')).toBe(false);
     expect(isDrawingTool('fire')).toBe(false);
-    for (const tool of ['pencil', 'line', 'eraser', 'empty'] as const) {
+    for (const tool of ['pencil', 'eraser', 'empty'] as const) {
       expect(isDrawingTool(tool)).toBe(true);
     }
   });
+});
 
-  it('le pied de grille porte les deux cases à cocher et annuler / rétablir / effacer', () => {
-    const html = footerHtml({ history: newHistory(), showNotes: true, showGems: false });
+describe('autour de la grille', () => {
+  it('« Tir » est au-dessus de la grille', () => {
+    expect(fireBarHtml(null)).toMatch(/data-tool="fire" aria-pressed="false"/);
+    expect(fireBarHtml('fire')).toMatch(/data-tool="fire" aria-pressed="true"/);
+    expect(fireBarHtml(null, true)).toContain('disabled');
+  });
+
+  it('le pied de grille porte « Soumettre » à gauche et les deux cases à cocher à droite', () => {
+    const html = footerHtml({
+      showNotes: true,
+      showGems: false,
+      actions: '<button data-action="ask-submit">Soumettre</button>',
+    });
     expect(html).toContain('data-toggle="notes" checked');
-    expect(html).toContain('>↶</button>');
-    expect(html).toContain('>↷</button>');
-    // Annuler / rétablir à gauche, cases à cocher à droite.
-    expect(html.indexOf('data-action="undo"')).toBeLessThan(html.indexOf('data-toggle="notes"'));
     expect(html).not.toContain('data-toggle="gems" checked');
-    for (const action of ['undo', 'redo', 'clear-notes']) {
-      expect(html).toMatch(new RegExp(`data-action="${action}"[^>]*disabled`));
-    }
+    expect(html.indexOf('data-action="ask-submit"')).toBeLessThan(
+      html.indexOf('data-toggle="notes"'),
+    );
+    expect(html).not.toContain('data-action="undo"');
   });
 });
 
@@ -115,7 +167,7 @@ describe('grille de jeu unique', () => {
   });
 
   it('avec un outil de dessin : plus de sonde, les repères tirent encore', () => {
-    const html = playBoardSvg({ ...baseView, tool: 'line' });
+    const html = playBoardSvg({ ...baseView, tool: 'empty' });
     expect(html).not.toContain('data-probe');
     expect(html).toContain('data-fire="1"');
   });

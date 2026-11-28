@@ -1,34 +1,31 @@
 /**
  * Disposition de l'historique des tirs : une colonne tant que tout tient dans la hauteur de la grille ; sinon
- * deux colonnes, la première (à gauche) remplie d'abord, la seconde (à droite, à l'emplacement de la colonne
- * unique, au contact de la grille) ensuite ; la barre de défilement légère n'apparaît que si deux colonnes ne
- * suffisent pas.
+ * deux colonnes, la première (à gauche, à l'emplacement de la colonne unique) remplie d'abord, la seconde (à
+ * droite) ensuite ; la barre de défilement légère n'apparaît que si deux colonnes ne suffisent pas.
  *
- * Deux façons de faire de la place, par ordre de préférence :
- *  - « margin » : la colonne en plus s'ouvre dans la marge à gauche de la page, sans rien déplacer ;
- *  - « shift » : pas assez de marge, mais un grand écran : la page s'élargit d'une colonne et la grille
- *    rétrécit un peu (voir le CSS, `data-hist-fit`). Cette place est réservée dès le début (colonne vide),
- *    pour que le passage à deux colonnes ne déplace rien.
+ * L'historique est collé au bord gauche de la page. Deux façons de faire de la place à sa droite, par ordre de
+ * préférence :
+ *  - « gap » : la colonne en plus s'ouvre dans l'espace entre l'historique et la grille, sans rien déplacer ;
+ *  - « shift » : pas assez d'espace, mais un grand écran : la colonne de l'historique s'élargit et la grille
+ *    rétrécit un peu (voir le CSS, `data-hist-fit`). Cette place est réservée dès le début (vide), pour que le
+ *    passage à deux colonnes ne déplace rien.
  */
 
 /** Largeur de fenêtre à partir de laquelle on peut élargir la page pour une seconde colonne (en `rem`). */
 export const WIDE_QUERY = '(min-width: 88rem)';
 
-/** Distance minimale, en pixels, entre la colonne ouverte dans la marge et le bord de la fenêtre. */
+/** Distance minimale, en pixels, entre la seconde colonne ouverte dans l'espace libre et la grille. */
 const EDGE = 8;
 
-export type HistoryFit = 'margin' | 'shift';
+export type HistoryFit = 'gap' | 'shift';
 
 /**
- * Comment loger une seconde colonne : dans la marge si elle est assez large pour la contenir (la largeur
- * d'une colonne et de son écart), sinon en élargissant la page sur grand écran, sinon pas du tout.
+ * Comment loger une seconde colonne : dans l'espace libre à droite de l'historique s'il est assez large pour la
+ * contenir (la largeur d'une colonne et de son écart), sinon en élargissant sa colonne sur grand écran, sinon
+ * pas du tout.
  */
-export function chooseFit(
-  leftSpace: number,
-  columnWidth: number,
-  wide: boolean,
-): HistoryFit | null {
-  if (leftSpace >= columnWidth + EDGE) return 'margin';
+export function chooseFit(space: number, columnWidth: number, wide: boolean): HistoryFit | null {
+  if (space >= columnWidth + EDGE) return 'gap';
   return wide ? 'shift' : null;
 }
 
@@ -97,10 +94,15 @@ export function layoutHistory(root: ParentNode, wide = matchMedia(WIDE_QUERY).ma
   play.removeAttribute('data-hist-fit');
   list?.removeAttribute('data-cols');
   list?.style.removeProperty('--rows');
-  const fit = chooseFit(aside.getBoundingClientRect().left, columnWidth(), wide);
+  // Espace libre entre la colonne unique de l'historique et le plateau (négatif quand ils sont empilés).
+  const center = play.querySelector<HTMLElement>('.play-center');
+  const space = center
+    ? center.getBoundingClientRect().left - aside.getBoundingClientRect().right
+    : 0;
+  const fit = chooseFit(space, columnWidth(), wide);
   if (fit === null) return;
-  // En mode « shift », la place de la seconde colonne est réservée dès le premier tir (vide, la colonne
-  // unique restant à sa place, au contact de la grille) : le passage à deux colonnes ne déplace rien.
+  // En mode « shift », la place de la seconde colonne est réservée dès le premier tir (vide, à droite de la
+  // colonne unique) : le passage à deux colonnes ne déplace rien.
   if (fit === 'shift') play.setAttribute('data-hist-fit', fit);
   if (!list) return;
   const count = list.children.length;
@@ -109,7 +111,7 @@ export function layoutHistory(root: ParentNode, wide = matchMedia(WIDE_QUERY).ma
   const capacityOne = capacity(one.available, one.card, one.gap);
   if (count <= capacityOne) return;
   play.setAttribute('data-hist-cols', '2');
-  if (fit === 'margin') play.setAttribute('data-hist-fit', fit);
+  if (fit === 'gap') play.setAttribute('data-hist-fit', fit);
   list.setAttribute('data-cols', '2');
   // La grille a déjà sa taille définitive (en « shift », elle est réduite avant la mesure) : même capacité.
   const plan = planHistory(count, capacityOne, capacityOne, true);

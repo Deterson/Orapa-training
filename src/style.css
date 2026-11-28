@@ -186,16 +186,25 @@ h2 {
 }
 
 @media (min-width: 56rem) {
+  /*
+   * Historique au bord gauche, outils au bord droit : l'espace libre se répartit de part et d'autre de la
+   * grille. La hauteur réservée (15,75 rem) compte la barre du haut, le bouton « Tir » et le pied de grille.
+   */
   .play {
-    --u: min(4.2rem, calc((100vw - 16.5rem) / 18.8), max(2.9rem, calc((100dvh - 11rem) / 10.2)));
+    --u: min(4.2rem, calc((100vw - 16.5rem) / 18.8), max(2.9rem, calc((100dvh - 15.75rem) / 10.2)));
     grid-template-columns: 12rem calc(12.2 * var(--u)) calc(6.6 * var(--u));
-    justify-content: center;
+    justify-content: space-between;
     align-items: start;
     gap: 1.25rem;
   }
 
   .play.is-result {
-    grid-template-columns: 12rem minmax(0, 44rem);
+    grid-template-columns: 12rem minmax(0, 1fr);
+  }
+
+  .play.is-result .play-center {
+    width: min(100%, 44rem);
+    justify-self: center;
   }
 
   .play-history {
@@ -204,29 +213,28 @@ h2 {
 
   /*
    * Historique sur deux colonnes quand une colonne ne suffit pas (voir historyLayout.ts). La première, remplie
-   * d'abord, est à gauche ; la seconde est à droite, à l'emplacement de la colonne unique, au contact de la
-   * grille.
-   *  - data-hist-fit='margin' : la colonne en plus s'ouvre dans la marge à gauche de la page ; rien d'autre ne
-   *    bouge (la zone de l'historique déborde à gauche de sa colonne de 12 rem).
-   *  - data-hist-fit='shift' : pas assez de marge : la page s'élargit d'une colonne et la grille rétrécit un peu.
+   * d'abord, est à gauche, à l'emplacement de la colonne unique ; la seconde est à droite.
+   *  - data-hist-fit='gap' : elle s'ouvre dans l'espace libre avant la grille ; rien d'autre ne bouge (la zone
+   *    de l'historique déborde à droite de sa colonne de 12 rem).
+   *  - data-hist-fit='shift' : pas assez d'espace : la colonne de l'historique s'élargit et la grille rétrécit
+   *    un peu.
    */
-  .play[data-hist-fit='margin'] .play-history {
+  .play[data-hist-fit='gap'] .play-history {
     width: calc(24rem + 6px);
-    margin-left: calc(-12rem - 6px);
   }
 
   .play[data-hist-fit='shift'] {
-    --u: min(4.2rem, calc((100vw - 30rem) / 18.8), max(2.9rem, calc((100dvh - 11rem) / 10.2)));
+    --u: min(4.2rem, calc((100vw - 30rem) / 18.8), max(2.9rem, calc((100dvh - 15.75rem) / 10.2)));
     grid-template-columns: calc(24rem + 6px) calc(12.2 * var(--u)) calc(6.6 * var(--u));
   }
 
   .play.is-result[data-hist-fit='shift'] {
-    grid-template-columns: calc(24rem + 6px) minmax(0, 44rem);
+    grid-template-columns: calc(24rem + 6px) minmax(0, 1fr);
   }
 
-  /* La place de la seconde colonne est déjà prise : la colonne unique reste à droite, au contact de la grille. */
+  /* La place de la seconde colonne est réservée : la colonne unique garde sa largeur, à gauche. */
   .play[data-hist-fit='shift'] .history:not([data-cols]) {
-    margin-left: calc(12rem + 6px);
+    width: 12rem;
   }
 
   .history[data-cols='2'] {
@@ -342,6 +350,45 @@ h2 {
   min-height: 30px;
 }
 
+/* « Soumettre », sous la grille à gauche. */
+.board-submit {
+  flex: 1;
+  min-width: 0;
+}
+
+.board-submit .submit-btn {
+  max-width: 18rem;
+}
+
+.board-submit .confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  width: fit-content;
+  padding: 2px 12px;
+}
+
+.board-submit .confirm button {
+  min-height: 40px;
+}
+
+.board-submit .confirm p {
+  margin: 0;
+}
+
+/* Bouton « Tir », au-dessus de la grille. */
+.board-top {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 6px;
+}
+
+.fire-btn {
+  min-width: 8rem;
+  font-weight: 600;
+}
+
 .board-undo button {
   min-height: 38px;
   min-width: 44px;
@@ -376,15 +423,94 @@ h2 {
 }
 
 .play-svg.tool-pencil,
-.play-svg.tool-line,
+.play-svg.tool-empty,
 .play-svg.tool-eraser {
   touch-action: none;
 }
 
-/* Colonne d'outils */
-.tools {
+/* Onglets « Gemmes » et « Crayon » de la colonne de droite */
+.side-tabs {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.tab-bar {
   display: grid;
-  gap: 6px;
+  grid-template-columns: 1fr 1fr;
+  border-bottom: 2px solid var(--line);
+}
+
+.tab-bar .tab {
+  min-height: 40px;
+  margin-bottom: -2px;
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: 8px 8px 0 0;
+  font-weight: 600;
+}
+
+.tab-bar .tab[aria-selected='true'] {
+  color: var(--fg);
+  background: var(--surface);
+  border-bottom-color: var(--accent);
+}
+
+/* Les deux onglets occupent la même case : un seul se voit. */
+.tab-panels {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.tab-panel {
+  grid-area: 1 / 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.tab-panel.is-hidden {
+  display: none;
+}
+
+/* Hauteur fixe (duel) : l'onglet caché garde sa place, ce qui est dessous ne bouge pas. */
+.side-tabs.is-fixed .tab-panel.is-hidden {
+  display: flex;
+  visibility: hidden;
+}
+
+/* Annuler, rétablir et effacer : en bas de l'onglet « Crayon ». */
+.tab-panel .board-undo {
+  margin-top: auto;
+}
+
+.sim-row {
+  min-height: 40px;
+}
+
+.sim-row .hypo {
+  margin: 0;
+}
+
+.tool.icon-tool {
+  width: 44px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.icon-tool svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .tool-row {
@@ -399,12 +525,8 @@ h2 {
   padding: 4px 12px;
 }
 
-.ink-auto {
-  width: 1.1rem;
-  height: 1.1rem;
-  border-radius: 50%;
-  border: 1px solid #0006;
-  background: linear-gradient(135deg, #111 50%, #fff 50%);
+.ink .ink-auto {
+  background: var(--fg);
 }
 
 /* Réserve des gemmes : même échelle que la grille ; une gemme glissée dépasse de son cadre. */
@@ -740,7 +862,7 @@ button.submit-btn {
 }
 
 .notes-svg.tool-pencil,
-.notes-svg.tool-line,
+.notes-svg.tool-empty,
 .notes-svg.tool-eraser {
   touch-action: none;
   cursor: crosshair;
@@ -799,23 +921,12 @@ button.submit-btn {
   box-shadow: 0 0 0 2px var(--accent);
 }
 
-.ink,
-.tool.eraser-btn {
+.ink {
   width: 44px;
   padding: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-}
-
-.eraser-btn svg {
-  width: 20px;
-  height: 20px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }
 
 .ink span {
@@ -1942,6 +2053,7 @@ button.big {
 @media (min-width: 56rem) {
   .play.is-setup {
     grid-template-columns: calc(12.2 * var(--u)) calc(6.6 * var(--u));
+    justify-content: center;
   }
 
   .play.is-setup .play-center {
@@ -2028,12 +2140,8 @@ button.big {
 }
 
 @media (min-width: 56rem) {
-  .play.is-result.is-duel {
-    grid-template-columns: 12rem minmax(0, 64rem);
-  }
-
-  .play.is-result.is-duel[data-hist-fit='shift'] {
-    grid-template-columns: calc(24rem + 6px) minmax(0, 64rem);
+  .play.is-result.is-duel .play-center {
+    width: min(100%, 64rem);
   }
 }
 

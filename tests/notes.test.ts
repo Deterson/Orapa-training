@@ -5,10 +5,12 @@ import {
   cellAt,
   commit,
   emptyNotes,
+  cellsAlong,
   eraseAt,
   isEmpty,
   newHistory,
   redo,
+  setEmpty,
   strokeNear,
   toggleMark,
   undo,
@@ -136,5 +138,35 @@ describe('notes : annuler et rétablir', () => {
       history = commit(history, toggleMark(history.present, 'A1', i % 2 ? 'red' : 'blue'));
     }
     expect(history.past).toHaveLength(MAX_UNDO);
+  });
+});
+
+describe('cases « vides » par glissement', () => {
+  it('un segment couvre toutes les cases traversées, sans en sauter', () => {
+    expect(cellsAlong([0.5, 0.5], [4.5, 0.5])).toEqual(['A1', 'A2', 'A3', 'A4', 'A5']);
+    expect(cellsAlong([2.5, 1.5], [2.5, 1.5])).toEqual(['B3']);
+    // Hors de la grille : seules les cases de la grille comptent.
+    expect(cellsAlong([8.5, 0.5], [12, 0.5])).toEqual(['A9', 'A10']);
+  });
+
+  it('marque puis démarque plusieurs cases d’un coup', () => {
+    const marked = setEmpty(emptyNotes(), ['A1', 'A2', 'A3'], true);
+    expect(marked.marks).toEqual({ A1: 'empty', A2: 'empty', A3: 'empty' });
+    expect(setEmpty(marked, ['A1', 'A2'], true)).toBe(marked);
+    expect(setEmpty(marked, ['A2', 'A3', 'A4'], false).marks).toEqual({ A1: 'empty' });
+  });
+
+  it('démarquer ne retire que la marque « vide »', () => {
+    const notes = toggleMark(emptyNotes(), 'A1', 'red');
+    expect(setEmpty(notes, ['A1'], false)).toBe(notes);
+  });
+
+  it('la gomme n’efface pas les cases « vides »', () => {
+    const marked = setEmpty(emptyNotes(), ['B3'], true);
+    expect(eraseAt(marked, [2.5, 1.5])).toBe(marked);
+    const drawn = addStroke(marked, { ink: 'ink', points: [[2.5, 1.5]] });
+    const erased = eraseAt(drawn, [2.5, 1.5]);
+    expect(erased.strokes).toEqual([]);
+    expect(erased.marks).toEqual({ B3: 'empty' });
   });
 });

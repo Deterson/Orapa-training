@@ -115,13 +115,48 @@ export function strokeNear(stroke: Stroke, point: NotePoint, radius: number): bo
   });
 }
 
-/** Gomme : efface la marque de la case sous le point et les traits qui passent à proximité. */
+/** Écart maximal entre deux points examinés le long d'un glissement (en cases). */
+const SWEEP_STEP = 0.2;
+
+/** Cases traversées par le segment de `from` à `to` : un glissement rapide n'en saute aucune. */
+export function cellsAlong(from: NotePoint, to: NotePoint): string[] {
+  const steps = Math.max(1, Math.ceil(Math.hypot(to[0] - from[0], to[1] - from[1]) / SWEEP_STEP));
+  const cells = new Set<string>();
+  for (let i = 0; i <= steps; i++) {
+    const cell = cellAt([
+      from[0] + ((to[0] - from[0]) * i) / steps,
+      from[1] + ((to[1] - from[1]) * i) / steps,
+    ]);
+    if (cell !== null) cells.add(cell);
+  }
+  return [...cells];
+}
+
+/**
+ * Marque (ou démarque) « vide » toutes ces cases. Démarquer ne retire que la marque « vide ».
+ * Rend les mêmes notes si rien ne change.
+ */
+export function setEmpty(notes: Notes, cells: readonly string[], empty: boolean): Notes {
+  const changed = cells.filter((cell) => (notes.marks[cell] === 'empty') !== empty);
+  if (changed.length === 0) return notes;
+  const marks = { ...notes.marks };
+  for (const cell of changed) {
+    if (empty) marks[cell] = 'empty';
+    else delete marks[cell];
+  }
+  return { ...notes, marks };
+}
+
+/**
+ * Gomme : efface les traits qui passent à proximité et la marque de la case sous le point, sauf la
+ * marque « vide » (elle s'enlève avec l'outil « Vide »).
+ */
 export function eraseAt(notes: Notes, point: NotePoint, radius = 0.3): Notes {
   const cell = cellAt(point);
-  const hasMark = cell !== null && notes.marks[cell] !== undefined;
+  const hasMark = cell !== null && ![undefined, 'empty'].includes(notes.marks[cell]);
   const strokes = notes.strokes.filter((stroke) => !strokeNear(stroke, point, radius));
   if (!hasMark && strokes.length === notes.strokes.length) return notes;
   const marks = { ...notes.marks };
-  if (cell !== null) delete marks[cell];
+  if (cell !== null && hasMark) delete marks[cell];
   return { marks, strokes };
 }

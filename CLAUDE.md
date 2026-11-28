@@ -148,7 +148,8 @@ Les étiquettes d'accessibilité (`aria-label`, texte pour lecteurs d'écran) re
 
 La **version du build** (`vX.Y.Z`, issue de `package.json`) s'affiche en petit à droite du titre, dans la barre du haut : l'incrémenter à chaque livraison.
 
-**Une seule grille, pas d'onglets** (plus de « Tirs / Gemmes / Notes »). Trois colonnes sur ordinateur
+**Une seule grille**, sans onglets de grille (plus de « Tirs / Gemmes / Notes » ; les deux onglets de la colonne
+de droite ne changent que les outils). Trois colonnes sur ordinateur
 (`playBoard.ts`, `notesBoard.ts`, `solutionBoard.ts`) ; sur petit écran elles s'empilent (grille, puis outils
 et gemmes, puis historique). La grille est plus grande qu'avant (jusqu'à 4,2 rem par case, bornée par la
 largeur et la hauteur de la fenêtre) ; la réserve de gemmes a la même échelle que la grille.
@@ -167,10 +168,10 @@ Zones :
    et barre de défilement) : la carte et les repères (ou la case) ne sont plus surlignés. Un tir n'est pas sélectionné d'office
    après avoir été tiré, mais **toucher un repère déjà tiré** (ou l'arrivée d'un tir) le sélectionne : ses
    repères de départ et d'arrivée sont surlignés. Quand la liste dépasse la hauteur de la grille, elle passe d'abord sur
-   **deux colonnes** : la première, remplie d'abord, est **à gauche**, la seconde **à droite**, à l'emplacement de la
-   colonne unique, au contact de la grille (`ui/historyLayout.ts`). La colonne en plus s'ouvre **dans la marge à
-   gauche** de la page quand elle y tient (rien d'autre ne bouge) ; sinon, sur grand écran (88 rem et plus), la page
-   s'élargit d'une colonne et la grille rétrécit un peu, **cette place étant réservée (vide) dès le premier tir** pour que le passage à deux colonnes ne déplace rien. Si deux colonnes ne suffisent pas, elle défile **sans barre du navigateur** (elle
+   **deux colonnes** : la première, remplie d'abord, est **à gauche**, à l'emplacement de la colonne unique, la
+   seconde **à droite** (`ui/historyLayout.ts`). La colonne en plus s'ouvre **dans l'espace libre avant la grille**
+   quand elle y tient (rien d'autre ne bouge) ; sinon, sur grand écran (88 rem et plus), la colonne de l'historique
+   s'élargit et la grille rétrécit un peu, **cette place étant réservée (vide) dès le premier tir** pour que le passage à deux colonnes ne déplace rien. Si deux colonnes ne suffisent pas, elle défile **sans barre du navigateur** (elle
    prendrait de la place) : une **barre légère, en surimpression à droite, n'apparaît qu'au survol** et se
    glisse à la souris (`ui/scrollbar.ts`) ; la position est gardée d'un affichage à l'autre, et un nouveau tir
    fait défiler jusqu'à lui. **Pas d'horloge** : le temps n'est montré qu'au résultat.
@@ -195,25 +196,33 @@ Zones :
    sur cette grille. Les placements invalides (chevauchement, hors grille, contact par un segment) sont
    refusés ou signalés par le **contour rouge en pointillés** des gemmes concernées, **sans texte** ; « Soumettre »
    reste alors désactivé, comme quand toutes les gemmes ne sont pas posées.
-3. **Sous la grille.** À gauche, **↶** (annuler), **↷** (rétablir) et **« Effacer »** (les notes). À droite, deux cases
-   à cocher **« Notes »** et **« Gemmes »** : afficher ou masquer les notes et les gemmes déjà placées.
-4. **Colonne de droite, en haut : outils de notes.** **Tir** (le plus à gauche), **Gemmes**, **Crayon**, **Ligne droite**, **Vide** (stries
-   diagonales grises transparentes), **Simuler** (les repères testent un tir sur les gemmes du joueur et en
-   tracent le trajet : « mon placement produirait-il bien ce résultat ? ») et le choix de l'encre : noir « auto »
-   (suit le thème), **noir**, rouge, jaune, bleu, puis une **icône de gomme** (l'outil Gomme, sans bouton texte). Plus de marques « R J B Bl » ni de « ? » (les anciennes notes
-   restent lisibles). **Aucun outil actif = « jouer »** (tirer, sonder, déplacer les gemmes) ; recliquer
-   l'outil actif le désactive ; un outil de dessin laisse passer le pointeur à travers les gemmes posées.
-   **« Tir »** fait de même sans dessiner : repères et cases tirent, mais toucher une case ne sélectionne pas la
-   gemme dessous (les gemmes posées sont inertes) ; prendre une gemme de la réserve le désactive.
-   **Deux modes cachés**, sans interrupteur propre : **mode notes** dès qu'un outil de dessin est actif (clic sur
-   Crayon, Ligne droite, Gomme, Vide ou une encre), **mode gemmes** sinon (bouton « Gemmes », saisie d'une
-   gemme de la réserve, ou clic hors de la grille, des outils de notes, du pied de grille et des fenêtres
-   modales). En mode gemmes les notes sont légèrement estompées, en mode notes ce sont les gemmes.
-   Les notes n'ont aucun effet sur la correction.
-5. **Colonne de droite, en bas : gemmes à placer et « Soumettre ».** La réserve (les mêmes gemmes que celles
-   cachées) se glisse sur la grille ; **« Réinitialiser »**, tout à droite de la ligne « 4/7 · 5/13 tirs » (sous la réserve, pour ne pas
-   faire descendre « Soumettre »), remet toutes les gemmes dans la réserve (désactivé quand aucune n'est posée) ; **« Soumettre »** est **en vert**, sous les gemmes (activé quand toutes sont
-   bien placées), avec confirmation. **Pas de bouton « Abandonner ».**
+3. **Autour de la grille.** **Au-dessus**, le bouton **« Tir »** : repères et cases tirent sans rien dessiner, et
+   toucher une case ne sélectionne pas la gemme dessous (les gemmes posées sont inertes) ; le recliquer ramène au
+   crayon sur l'onglet « Crayon », au jeu sinon ; prendre une gemme de la réserve le désactive. **Au-dessous**, à gauche
+   **« Soumettre »**, **en vert** (activé quand toutes les gemmes sont bien placées), avec confirmation sur la même
+   ligne ; à droite deux cases à cocher **« Notes »** et **« Gemmes »** : afficher ou masquer les notes et les gemmes
+   déjà placées. **Pas de bouton « Abandonner ».**
+4. **Colonne de droite : deux onglets, « Gemmes » et « Crayon »** (`ui/notesBoard.ts`). L'onglet choisit le mode et
+   rien d'autre ne le change (cliquer ailleurs ne le quitte pas). En mode gemmes les notes sont légèrement estompées,
+   en mode notes ce sont les gemmes. Les notes n'ont aucun effet sur la correction.
+   - **Onglet « Gemmes »** (celui du début de partie ; **aucun outil actif = « jouer »** : tirer, sonder, déplacer les
+     gemmes) : la réserve (les mêmes gemmes que celles cachées), qui se glisse sur la grille ; **dessous**,
+     « 4/7 · 5/13 tirs » et **« Réinitialiser »** (toutes les gemmes retournent dans la réserve ; désactivé quand
+     aucune n'est posée) ; puis **« Simuler »** (les repères testent un tir sur les gemmes du joueur et en tracent le
+     trajet : « mon placement produirait-il bien ce résultat ? »).
+   - **Onglet « Crayon »** (le choisir prend le crayon) : les encres, **« auto »** (un rond **noir** le jour,
+     **blanc** la nuit, la couleur qu'il dessine ; il n'y a pas d'encre « noir » à part), rouge, jaune, bleu, puis
+     l'**icône de gomme** ; **« Ligne droite »**, une **bascule du crayon** montrée par un **trait** (pas de texte) ;
+     **« Vide »** (stries diagonales grises transparentes), qui **se glisse** : la première case décide (marquer, ou
+     démarquer si elle l'était) et toutes les cases traversées suivent, en une seule étape d'annulation. **La gomme
+     n'efface pas les cases « vides »**. **En bas de l'onglet**, **↶** (annuler), **↷** (rétablir) et **« Effacer »**
+     (toutes les notes). Recliquer la gomme ou « Vide » reprend le crayon. Plus de marques « R J B Bl » ni de « ? »
+     (les anciennes notes, encre noire comprise, restent lisibles).
+5. **Duel : « Votre plateau »** est sous les onglets. Les deux onglets y gardent la **même hauteur** : changer
+   d'onglet ne le fait pas bouger.
+
+   Sur ordinateur, l'historique est **collé au bord gauche** de la page et les onglets au bord droit ; l'espace libre
+   se répartit de part et d'autre de la grille (qui ne grossit pas pour autant).
 6. **Résultat** (fin de partie) : « Gagné » / « Perdu », le **nombre de tirs et le temps** (seul endroit où
    l'horloge apparaît), la vraie mine et la proposition ; les 36 repères restent cliquables pour tirer des
    lasers libres dans la mine révélée (trajet tracé, hors compteur). **Le détail se lit dans l'historique, pas en
@@ -238,8 +247,9 @@ propriétaire), **règle du livret** (une erreur = défaite ; si le premier à j
   (`#/duel`, `ui/duelPanel.ts`) : les gemmes se placent comme dans la vue de jeu (règles a à e en direct), « Au hasard »,
   « Valider », **code de partage** (copier, importer) → vue de jeu.
 - **Vue de jeu du duel** : la même que l'entraînement ; la grille de jeu est le plateau de l'IA, **le plateau du joueur
-  s'affiche en petit au-dessus des outils**, avec les questions de l'IA marquées dessus. Pastille du tour (« À vous »,
-  « L'IA joue… », « Dernier tour : proposez ») ; on ne tire que pendant son tour (redemander une réponse connue reste
+  s'affiche en petit sous les onglets « Gemmes » et « Crayon »**, avec les questions de l'IA marquées dessus. Pastille du
+  tour seulement quand elle dit quelque chose (« L'IA joue… », « Dernier tour : proposez », « Dernier tour de l'IA… » ;
+  **rien pendant le tour ordinaire du joueur**) ; on ne tire que pendant son tour (redemander une réponse connue reste
   gratuit), on peut toujours noter et déplacer ses gemmes. **La graine d'un duel n'est jamais montrée** (elle donne le plateau
   de l'IA). Résultat : Gagné / Perdu / Égalité ; **en grand à gauche** le plateau de l'IA avec la proposition, **en vignette à droite**
   (au-dessous sur petit écran) le plateau du joueur avec les questions et la proposition de l'IA ; **toucher la vignette
@@ -310,8 +320,8 @@ src/
     app.ts         # ✔ état de l'application, partie, historique des tirs
     board.ts       # ✔ cadre SVG de la grille, repères du bord, marques des tirs et des sondes
     playBoard.ts   # ✔ la grille de jeu unique (tirs, sondes, gemmes posées, notes, simulation)
-    solutionBoard.ts # ✔ gemmes : réserve à droite de la grille, dessin d'une gemme, boutons ↻ ⇋
-    notesBoard.ts  # ✔ colonne d'outils (crayon, ligne, gomme, vide, simuler, encres) et pied de grille
+    solutionBoard.ts # ✔ gemmes : réserve (onglet « Gemmes »), dessin d'une gemme, boutons ↻ ⇋
+    notesBoard.ts  # ✔ bouton « Tir », onglets « Gemmes » et « Crayon » (outils, encres), pied de grille
     resultBoard.ts # ✔ écran de résultat : vraie mine et proposition
     storage.ts     # ✔ accès protégé au localStorage
     rules.ts       # ✔ page « Règles » (schémas tirés des données du jeu)

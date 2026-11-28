@@ -30,14 +30,14 @@ describe('disposition de l’historique', () => {
     expect(planHistory(89, 13, 11, false).cols).toBe(1);
   });
 
-  it('la seconde colonne s’ouvre dans la marge à gauche quand elle y tient', () => {
-    // Une colonne et son écart : 198 px. Avec le bord de sécurité de 8 px, il faut 206 px de marge.
-    expect(chooseFit(212, 198, true)).toBe('margin');
-    expect(chooseFit(206, 198, false)).toBe('margin');
+  it('la seconde colonne s’ouvre dans la espace libre à gauche quand elle y tient', () => {
+    // Une colonne et son écart : 198 px. Avec le bord de sécurité de 8 px, il faut 206 px de espace libre.
+    expect(chooseFit(212, 198, true)).toBe('gap');
+    expect(chooseFit(206, 198, false)).toBe('gap');
     expect(chooseFit(205, 198, false)).toBeNull();
   });
 
-  it('sans assez de marge : on élargit la page sur grand écran seulement', () => {
+  it('sans assez de espace libre : on élargit la page sur grand écran seulement', () => {
     expect(chooseFit(60, 198, true)).toBe('shift');
     expect(chooseFit(60, 198, false)).toBeNull();
   });

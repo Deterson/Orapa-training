@@ -175,22 +175,19 @@ export interface DuelBarModel {
   thinking: boolean;
 }
 
-/** Indication du tour, à côté du niveau. */
+/** Indication du tour, à côté du niveau ; rien pendant le tour ordinaire du joueur. */
 export function duelStatusText(model: DuelBarModel): string {
   if (model.over) return '';
   if (model.playerLastTurn) return t.duel.lastTurn;
   if (model.aiLastTurn) return t.duel.aiLastTurn;
-  return model.turn === 'player' && !model.thinking ? t.duel.yourTurn : t.duel.aiTurn;
+  return model.turn === 'player' && !model.thinking ? '' : t.duel.aiTurn;
 }
 
 export function duelBarHtml(model: DuelBarModel): string {
   const status = duelStatusText(model);
   const mine = model.turn === 'player' && !model.over && !model.thinking;
-  return `<span class="ext-chip duel-chip" title="${t.duel.level}">${t.duel.chip} · ${t.duel.levels[model.level]}</span>${
-    status
-      ? `<span class="turn-chip${mine ? ' is-mine' : ''}" role="status" aria-live="polite">${status}</span>`
-      : ''
-  }`;
+  // La pastille reste dans la page même vide (cachée) : le tour de l'IA la remplit sans tout réafficher.
+  return `<span class="ext-chip duel-chip" title="${t.duel.level}">${t.duel.chip} · ${t.duel.levels[model.level]}</span><span class="turn-chip${mine ? ' is-mine' : ''}" role="status" aria-live="polite"${status ? '' : ' hidden'}>${status}</span>`;
 }
 
 /** Titre de l'issue du duel. */

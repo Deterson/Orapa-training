@@ -180,7 +180,6 @@ export const fr = {
     importCode: 'Importer',
     importLabel: 'Coller un code',
     importFailed: 'Code invalide',
-    yourTurn: 'À vous',
     aiTurn: "L'IA joue…",
     lastTurn: 'Dernier tour : proposez',
     aiLastTurn: "Dernier tour de l'IA…",

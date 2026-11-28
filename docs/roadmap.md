@@ -344,6 +344,7 @@ Une ligne par version, dans l'ordre.
 - **v3.0.0** : livraison de la v3 (étapes v2.1 à v2.7) : duel contre l'IA à trois niveaux, éditeur de plateau et code de partage, sauvegarde et historique des duels, mode daltonien.
 - **v3.0.1** : IA nettement plus forte, surtout avec les extensions (Expert 73 % → 97 %) : poses impossibles écartées avant l'échantillonnage, budgets de calcul relevés, réflexion pendant le tour du joueur ; banc d'essai `tests/bench/aiBench.test.ts`.
 - **v3.0.2** : résultat d'un duel : plateau de l'IA en grand, le sien en vignette à droite (la toucher les intervertit).
+- **v3.0.3** : onglets « Gemmes » et « Crayon » à droite, « Tir » au-dessus de la grille et « Soumettre » dessous, « Vide » par glissement (épargné par la gomme), ligne droite en bascule, encre noire et pastille « À vous » retirées, historique collé à gauche.
 
 ## Questions ouvertes
 
