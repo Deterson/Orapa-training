@@ -166,15 +166,15 @@ est échappée partout (faille corrigée). Pas fait : revoir une partie case par
 
 ### v1.6 Vie privée et exploitation (S) : fait
 
-Page Confidentialité, suppression du compte (`delete_my_account()`, parties en cascade), un projet Supabase par
+Page Confidentialité (réduite depuis à la suppression du compte), suppression du compte (`delete_my_account()`, parties en cascade), un projet Supabase par
 environnement (variables du dépôt en production), politique de sécurité du contenu et test anti-secret.
 
 ### Critères de sortie : livraison de la v2 (v2.0.0)
 
 **Code et tests atteints :** trois vues, historique et profil exacts, aucun accès aux données d'autrui (tests SQL
 en CI), v1 inchangée sans variables. **Reste pour la mise en service :** essayer la connexion Google réelle et une
-partie complète (projet Supabase et variables du dépôt créés), et ajouter contact et mentions légales à la page
-Confidentialité si la loi l'exige.
+partie complète (projet Supabase et variables du dépôt créés), et fournir une politique de confidentialité publique
+(contact, mentions légales) si Google ou la loi l'exigent.
 
 ### Notes de conception pour la v2
 
@@ -345,6 +345,8 @@ Une ligne par version, dans l'ordre.
 - **v3.0.1** : IA nettement plus forte, surtout avec les extensions (Expert 73 % → 97 %) : poses impossibles écartées avant l'échantillonnage, budgets de calcul relevés, réflexion pendant le tour du joueur ; banc d'essai `tests/bench/aiBench.test.ts`.
 - **v3.0.2** : résultat d'un duel : plateau de l'IA en grand, le sien en vignette à droite (la toucher les intervertit).
 - **v3.0.3** : onglets « Gemmes » et « Crayon » à droite, « Tir » au-dessus de la grille et « Soumettre » dessous, « Vide » par glissement (épargné par la gomme), ligne droite en bascule, encre noire et pastille « À vous » retirées, historique collé à gauche.
+- **v3.0.4** : bouton « Tir » aligné sur le bord gauche du plateau ; page Confidentialité réservée aux personnes connectées et réduite à la suppression du compte.
+- **v3.0.5** : duel : alerte quand l'IA propose la première, défaite expliquée, et sur son propre plateau seules les gemmes mal placées par l'IA sont en rouge.
 
 ## Questions ouvertes
 

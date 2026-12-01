@@ -8,6 +8,7 @@ import type { Extensions, Placement } from '../game/gems';
 import { GEM_SHAPES, placedPolygon } from '../game/gems';
 import type { ProbeRecord, ShotRecord } from '../game/session';
 import { type Solution, type SolutionIssue, gemsOf, placedGems } from '../game/solution';
+import { compareSolution } from '../game/verify';
 import { encodeBoard } from '../game/boardCode';
 import { parseEntryLabel } from '../game/board';
 import { isAbsorbed, shoot } from '../game/laser';
@@ -97,7 +98,7 @@ export interface OwnBoardModel {
   probes: readonly ProbeRecord[];
   /** Dernière question de l'IA : sa marque apparaît avec une petite animation. */
   fresh: { shot: number | null; probe: string | null };
-  /** Proposition de l'IA (écran de résultat), en pointillés. */
+  /** Proposition de l'IA (écran de résultat) : ses gemmes mal placées sont dessinées en pointillés rouges. */
   guess?: readonly Placement[] | null;
 }
 
@@ -127,10 +128,12 @@ export function ownBoardSvg(model: OwnBoardModel): string {
       return gemPolygons(placedPolygon(placement), shape.color, 'real-gem', shape.label);
     })
     .join('');
-  const guess = (model.guess ?? [])
+  // Seules les erreurs de l'IA sont signalées : une gemme qu'elle a bien placée n'est pas surlignée.
+  const guess = compareSolution(model.board, model.guess ?? [])
+    .filter((diff) => diff.status === 'wrong')
     .map(
-      (placement) =>
-        `<polygon class="guess-gem is-wrong" points="${placedPolygon(placement)
+      (diff) =>
+        `<polygon class="guess-gem is-wrong" points="${placedPolygon(diff.guess!)
           .map(([x, y]) => `${x},${y}`)
           .join(' ')}"/>`,
     )
@@ -178,7 +181,8 @@ export interface DuelBarModel {
 /** Indication du tour, à côté du niveau ; rien pendant le tour ordinaire du joueur. */
 export function duelStatusText(model: DuelBarModel): string {
   if (model.over) return '';
-  if (model.playerLastTurn) return t.duel.lastTurn;
+  // Dernier tour du joueur : l'alerte (`duelAlertHtml`) le dit, la pastille reste vide.
+  if (model.playerLastTurn) return '';
   if (model.aiLastTurn) return t.duel.aiLastTurn;
   return model.turn === 'player' && !model.thinking ? '' : t.duel.aiTurn;
 }
@@ -190,7 +194,17 @@ export function duelBarHtml(model: DuelBarModel): string {
   return `<span class="ext-chip duel-chip" title="${t.duel.level}">${t.duel.chip} · ${t.duel.levels[model.level]}</span><span class="turn-chip${mine ? ' is-mine' : ''}" role="status" aria-live="polite"${status ? '' : ' hidden'}>${status}</span>`;
 }
 
-/** Titre de l'issue du duel. */
-export function duelOutcomeText(status: DuelStatus): string {
-  return status === 'won' ? t.duel.won : status === 'lost' ? t.duel.lost : t.duel.draw;
+/** L'IA a proposé la première : le joueur doit répondre par sa propre proposition. */
+export function duelAlertHtml(): string {
+  return `<div class="duel-alert" role="alert"><p class="duel-alert-title">${t.duel.alertTitle}</p><p>${t.duel.alertText}</p></div>`;
+}
+
+/**
+ * Titre de l'issue du duel. Une défaite dit pourquoi : le joueur a fait une proposition (elle était donc
+ * fausse), ou l'IA a trouvé sans qu'il ait proposé.
+ */
+export function duelOutcomeText(status: DuelStatus, playerProposed: boolean): string {
+  if (status === 'won') return t.duel.won;
+  if (status !== 'lost') return t.duel.draw;
+  return playerProposed ? t.duel.lostWrong : t.duel.lostBeaten;
 }

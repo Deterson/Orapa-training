@@ -95,7 +95,7 @@ import { escapeHtml } from './html';
 import { headerHtml } from './header';
 import { homePage } from './home';
 import { type View, parseRoute, routeHash } from './router';
-import { privacyPage } from './privacy';
+import { type DeletionStep, privacyPage } from './privacy';
 import { profilePage } from './profile';
 import { historyPage, isHistoryFilter, isHistorySort, pageCount } from './history';
 import { rulesPage } from './rules';
@@ -104,6 +104,7 @@ import { t } from './strings';
 import { type AiClient, type AiDecision, createAiClient } from './aiClient';
 import {
   type DuelChoice,
+  duelAlertHtml,
   duelBarHtml,
   duelBoardsHtml,
   duelOptionsModal,
@@ -220,7 +221,7 @@ interface State {
   };
   profile: { status: 'loading' | 'ready' | 'error'; stats: ProfileStats | null };
   /** Suppression du compte (page Confidentialité). */
-  deletion: 'idle' | 'confirm' | 'busy' | 'error';
+  deletion: DeletionStep;
 }
 
 const HISTORY_PAGE_SIZE = 20;
@@ -554,6 +555,12 @@ export function startApp(
       </div>`;
   };
 
+  const duelResultTitle = (duel: Duel): string =>
+    duelOutcomeText(duel.status, duel.reveal().guesses.player !== null);
+
+  /** Duel : alerte tant que le joueur doit répondre à la proposition de l'IA. */
+  const duelAlert = (): string => (state.duel?.lastTurnOf === 'player' ? duelAlertHtml() : '');
+
   /**
    * Résultat du duel : Gagné, Perdu ou Égalité. En grand, le plateau de l'IA avec la proposition du joueur
    * (détail dans l'historique) ; en vignette à droite, le plateau du joueur avec les questions et la
@@ -590,7 +597,7 @@ export function startApp(
     const [main, thumb] = state.resultSwapped ? [own, ai] : [ai, own];
     return `
       <div class="result is-${status}">
-        <h2>${duelOutcomeText(status)}</h2>
+        <h2>${duelResultTitle(duel)}</h2>
         <p class="result-meta">${session.shotCount} tir${plural(session.shotCount, '', 's')} · IA ${aiShots} · ${formatTime(session.elapsedMs())}</p>
         ${duelBoardsHtml(main, thumb)}
         ${state.explored ? `<p class="hypo">${outcomeHtml(state.explored)}</p>` : ''}
@@ -760,6 +767,7 @@ export function startApp(
           <button type="button" class="ghost" data-action="exit-immersive" aria-label="Quitter le plein écran">✕</button>
           <span class="hud-meta"><b>${count}</b> tir${plural(count, '', 's')}</span>
         </div>
+        ${duelAlert()}
         <div class="hud-grid">
           ${hudTool('move', 'Jouer')}
           ${hudTool('pencil', 'Crayon')}
@@ -886,14 +894,20 @@ export function startApp(
       return;
     }
     if (state.view === 'privacy') {
-      root.innerHTML = page(
-        privacyPage({
-          backend: state.backend !== null,
-          signedIn: state.account !== null,
-          deletion: state.deletion,
-        }),
-      );
-      return;
+      if (state.account) {
+        root.innerHTML = page(privacyPage(state.deletion));
+        return;
+      }
+      if (accountsExpected && !state.authReady) {
+        // Le backend se charge : on attend de savoir si l'on est connecté.
+        root.innerHTML = page(
+          `<article class="rules privacy"><p class="placeholder" role="status">${t.history.loading}</p></article>`,
+        );
+        return;
+      }
+      // Page réservée à un compte connecté (déconnexion comprise) : retour à l'accueil.
+      state.view = 'home';
+      correctAddress();
     }
     if (state.view === 'duel') {
       if (state.setup) {
@@ -1031,7 +1045,8 @@ export function startApp(
               : ''
           }
           <button type="button" class="ghost icon-btn fs-btn" data-action="enter-immersive" aria-label="${t.actions.fullscreen}" title="${t.actions.fullscreen}"${session && !session.finished ? '' : ' disabled'}>${FULLSCREEN_ICON}</button>
-        </div>`;
+        </div>
+        ${duelAlert()}`;
     const playing = state.phase === 'ready' && session !== null && !session.finished;
     // Le réaffichage remplace tout : on garde la position de l'historique, sauf pour montrer un nouveau tir.
     const keptScroll = root.querySelector<HTMLElement>('.scroll-body')?.scrollTop ?? 0;
@@ -1045,7 +1060,7 @@ export function startApp(
           </section>
           ${playing && session ? sidePanel(session) : ''}
         </div>
-        ${state.backend ? `<footer class="foot"><a class="nav-link" href="${routeHash('privacy')}">${t.privacy.link}</a></footer>` : ''}`,
+        ${state.account ? `<footer class="foot"><a class="nav-link" href="${routeHash('privacy')}">${t.privacy.link}</a></footer>` : ''}`,
       `<a class="skip-link" href="#plateau" data-action="skip">${t.skipToContent}</a>`,
       true,
     );
@@ -1081,6 +1096,21 @@ export function startApp(
     const hash = routeHash(view);
     if (window.location.hash !== hash) window.location.hash = hash;
     enterView(view);
+  };
+
+  /**
+   * La page affichée peut différer de l'adresse (partie introuvable, page de compte sans compte) : on
+   * corrige l'adresse sans ajouter d'entrée à l'historique.
+   */
+  const correctAddress = (): void => {
+    if (viewFromHash() === state.view) return;
+    try {
+      const url = new URL(window.location.href);
+      url.hash = routeHash(state.view);
+      window.history.replaceState(null, '', url);
+    } catch {
+      // L'adresse reste telle quelle : sans conséquence pour le jeu.
+    }
   };
 
   /** Revient au jeu : onglet « Gemmes », aucun outil actif, crayon à main levée. */
@@ -1273,7 +1303,8 @@ export function startApp(
       if (run !== aiRun || state.duel !== duel || duel.over) return;
       if (move.kind === 'propose') {
         duel.propose('ai', move.guess);
-        state.notice = duel.over ? duelOutcomeText(duel.status) : t.duel.lastTurn;
+        // Dernier tour du joueur : l'alerte (role="alert") est lue d'elle-même.
+        state.notice = duel.over ? duelResultTitle(duel) : '';
       } else {
         const record = duel.ask('ai', move);
         const fresh =
@@ -1658,7 +1689,7 @@ export function startApp(
       state.ai?.dispose();
       state.ai = null;
       state.aiThinking = false;
-      state.notice = duelOutcomeText(state.duel.status);
+      state.notice = duelResultTitle(state.duel);
       recordGame();
       render();
       return;
@@ -2728,31 +2759,13 @@ export function startApp(
     if (state.view === 'game') state.view = 'home';
     render();
   }
-  // La page affichée peut différer de l'adresse (partie introuvable, page de compte sans compte) :
-  // on corrige l'adresse sans ajouter d'entrée à l'historique.
-  if (viewFromHash() !== state.view) {
-    try {
-      const url = new URL(window.location.href);
-      url.hash = routeHash(state.view);
-      window.history.replaceState(null, '', url);
-    } catch {
-      // L'adresse reste telle quelle : sans conséquence pour le jeu.
-    }
-  }
+  correctAddress();
 
   return {
     backendUnavailable: () => {
       accountsExpected = false;
       render();
-      if (viewFromHash() !== state.view) {
-        try {
-          const url = new URL(window.location.href);
-          url.hash = routeHash(state.view);
-          window.history.replaceState(null, '', url);
-        } catch {
-          // L'adresse reste telle quelle : sans conséquence pour le jeu.
-        }
-      }
+      correctAddress();
     },
     attachBackend: (backend) => {
       state.backend = backend;

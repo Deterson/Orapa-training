@@ -377,11 +377,15 @@ h2 {
   margin: 0;
 }
 
-/* Bouton « Tir », au-dessus de la grille. */
+/*
+ * Bouton « Tir », au-dessus de la grille, aligné sur le bord gauche des repères A–H : ils commencent à
+ * 0,15 case du bord du dessin, large de 12,2 cases (voir `entryLabelsSvg` et `boardFrame`).
+ */
 .board-top {
   display: flex;
-  justify-content: center;
+  justify-content: flex-start;
   margin-bottom: 6px;
+  padding-left: calc(100% * 0.15 / 12.2);
 }
 
 .fire-btn {
@@ -2014,6 +2018,38 @@ button.big {
   border-color: #1f8f4e;
   color: #1f8f4e;
   font-weight: 700;
+}
+
+/* L'IA a proposé la première : il faut répondre maintenant. */
+.duel-alert {
+  align-self: center;
+  max-width: 44rem;
+  padding: 10px 16px;
+  border: 2px solid var(--bad);
+  border-radius: 8px;
+  background: var(--surface);
+  text-align: center;
+}
+
+.duel-alert p {
+  margin: 0;
+}
+
+.duel-alert-title {
+  color: var(--bad);
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+.immersive-hud .duel-alert {
+  align-self: stretch;
+  flex: none;
+  padding: 6px;
+  font-size: 0.72rem;
+}
+
+.immersive-hud .duel-alert-title {
+  font-size: 0.82rem;
 }
 
 .home-new {

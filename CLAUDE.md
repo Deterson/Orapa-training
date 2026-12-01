@@ -103,7 +103,9 @@ Résumé ; le détail et les tableaux sont dans `docs/regles.md`.
 Détail dans la section « Vues et compte » de [`docs/roadmap.md`](docs/roadmap.md). Navigation par
 l'adresse (`ui/router.ts`) : `#/` accueil (par défaut), `#/partie`, `#/duel` (plateau du joueur avant un duel), `#/regles`, `#/historique`,
 `#/profil`, `#/confidentialite` ; les anciennes adresses (`#regles`, `#historique`…) restent
-comprises. Un lien `?seed=…` (avec `ext=`) lance cette mine directement.
+comprises. Un lien `?seed=…` (avec `ext=`) lance cette mine directement. `#/confidentialite` est **réservée à un
+compte connecté** (sinon retour à l'accueil, lien absent) : elle ne contient que **« Supprimer mon compte »**, avec
+confirmation, **sans texte explicatif**.
 
 **Barre du haut** (`ui/header.ts`, toutes les pages sauf le plein écran) :
 
@@ -196,7 +198,7 @@ Zones :
    sur cette grille. Les placements invalides (chevauchement, hors grille, contact par un segment) sont
    refusés ou signalés par le **contour rouge en pointillés** des gemmes concernées, **sans texte** ; « Soumettre »
    reste alors désactivé, comme quand toutes les gemmes ne sont pas posées.
-3. **Autour de la grille.** **Au-dessus**, le bouton **« Tir »** : repères et cases tirent sans rien dessiner, et
+3. **Autour de la grille.** **Au-dessus**, le bouton **« Tir »**, aligné à gauche sur les repères A–H : repères et cases tirent sans rien dessiner, et
    toucher une case ne sélectionne pas la gemme dessous (les gemmes posées sont inertes) ; le recliquer ramène au
    crayon sur l'onglet « Crayon », au jeu sinon ; prendre une gemme de la réserve le désactive. **Au-dessous**, à gauche
    **« Soumettre »**, **en vert** (activé quand toutes les gemmes sont bien placées), avec confirmation sur la même
@@ -248,11 +250,14 @@ propriétaire), **règle du livret** (une erreur = défaite ; si le premier à j
   « Valider », **code de partage** (copier, importer) → vue de jeu.
 - **Vue de jeu du duel** : la même que l'entraînement ; la grille de jeu est le plateau de l'IA, **le plateau du joueur
   s'affiche en petit sous les onglets « Gemmes » et « Crayon »**, avec les questions de l'IA marquées dessus. Pastille du
-  tour seulement quand elle dit quelque chose (« L'IA joue… », « Dernier tour : proposez », « Dernier tour de l'IA… » ;
+  tour seulement quand elle dit quelque chose (« L'IA joue… », « Dernier tour de l'IA… » ;
   **rien pendant le tour ordinaire du joueur**) ; on ne tire que pendant son tour (redemander une réponse connue reste
-  gratuit), on peut toujours noter et déplacer ses gemmes. **La graine d'un duel n'est jamais montrée** (elle donne le plateau
-  de l'IA). Résultat : Gagné / Perdu / Égalité ; **en grand à gauche** le plateau de l'IA avec la proposition, **en vignette à droite**
-  (au-dessous sur petit écran) le plateau du joueur avec les questions et la proposition de l'IA ; **toucher la vignette
+  gratuit), on peut toujours noter et déplacer ses gemmes. **Quand l'IA propose la première**, une **alerte** au-dessus
+  de la grille (en haut des outils en plein écran) remplace la pastille : « Votre adversaire a fait une prédiction », « S'il a raison et
+  que vous ne faites pas de contre-prédiction, vous perdez la partie. » **La graine d'un duel n'est jamais montrée** (elle donne le plateau
+  de l'IA). Résultat : Gagné / Égalité, ou « Perdu, votre prédiction était
+  fausse » (le joueur avait proposé) / « Perdu, votre adversaire a fait une prédiction juste » (il n'avait pas proposé) ; **en grand à gauche** le plateau de l'IA avec la proposition, **en vignette à droite**
+  (au-dessous sur petit écran) le plateau du joueur avec les questions et la proposition de l'IA (**seules ses gemmes mal placées** sont en pointillés rouges) ; **toucher la vignette
   intervertit les deux** (la vignette est inerte).
 - **Modèle** (`game/duel.ts`) : deux `GameSession` croisées ; l'IA ne reçoit que `knowledge('ai')` (réponses à ses
   propres questions). **L'IA ne triche jamais** : `game/ai/` n'importe le duel que pour des types (test qui lit ses sources).
@@ -334,7 +339,7 @@ src/
     html.ts        # ✔ échappement du texte venant de l'extérieur (graine, nom du compte) : à utiliser partout
     history.ts     # ✔ page « Historique »
     profile.ts     # ✔ page « Profil » (nom, statistiques)
-    privacy.ts     # ✔ page « Confidentialité », suppression du compte
+    privacy.ts     # ✔ page « Confidentialité » (connecté) : suppression du compte, rien d'autre
     format.ts      # ✔ durées, dates
     historyLayout.ts # ✔ historique sur une ou deux colonnes selon la place
     historyCards.ts # ✔ cartes de l'historique : tirs et sondes (« B6 = ● »), pastilles de couleur

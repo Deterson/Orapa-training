@@ -48,7 +48,9 @@ Identifiant, nom, avatar et adresse e-mail du compte (tels que Supabase les stoc
 générateur, extensions, repères tirés, proposition, résultat, durée, dates ; jamais la mine, les
 notes ni les dessins ; pendant une partie en cours, la partie complète (mine, tirs, notes, dessins)
 est gardée pour pouvoir la reprendre ailleurs, et effacée à la fin. Le joueur peut supprimer son compte et toutes ses parties depuis la page
-Confidentialité (fonction SQL `delete_my_account()`). Texte destiné aux joueurs : `src/ui/privacy.ts`.
+Confidentialité (fonction SQL `delete_my_account()`), visible seulement connecté. Le site n'affiche **aucun texte
+de politique de confidentialité** (retiré à la demande du propriétaire) : s'il en faut un public (vérification de la
+marque par Google, obligation légale), il reste à le fournir.
 
 ## Ce que fait la base
 

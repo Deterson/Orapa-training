@@ -41,7 +41,7 @@ Une fois le site relié à un projet Supabase ([`docs/backend.md`](docs/backend.
   rejouer la même mine ; envoi avec file locale en cas de coupure.
 - **Profil** (`#/profil`) : nombre de parties, victoires, % de victoires et tirs moyens par
   victoire (les anciennes parties abandonnées, l'abandon n'existant plus, comptent comme perdues).
-- **Confidentialité** (`#/confidentialite`) : ce qui est gardé, suppression du compte et de ses parties.
+- **Confidentialité** (`#/confidentialite`, connecté seulement) : suppression du compte et de ses parties.
 - Chaque utilisateur ne voit que ses parties (sécurité par ligne, testée en CI).
 
 Ensuite : la version 3 ajoutera un plateau personnalisé et un duel contre une IA, la version 4 un duel en direct contre un autre joueur (voir [`docs/roadmap.md`](docs/roadmap.md)).
