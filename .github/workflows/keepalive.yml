@@ -1,0 +1,34 @@
+name: Activité Supabase
+
+# Le plan gratuit de Supabase met en pause un projet sans activité en base pendant une semaine :
+# ce workflow appelle `public.keepalive()` tous les trois jours. Valeurs publiques (Settings →
+# Secrets and variables → Actions → Variables) ; sans elles, le workflow ne fait rien.
+# GitHub désactive les workflows planifiés d'un dépôt sans activité pendant 60 jours : un push
+# ou « Run workflow » les réactive.
+on:
+  schedule:
+    - cron: '17 6 */3 * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  keepalive:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+      SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+    steps:
+      - name: Appeler keepalive
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
+            echo "Variables absentes : rien à faire."
+            exit 0
+          fi
+          curl --fail-with-body --silent --show-error --max-time 30 \
+            --retry 3 --retry-delay 10 \
+            -X POST "$SUPABASE_URL/rest/v1/rpc/keepalive" \
+            -H "apikey: $SUPABASE_ANON_KEY" \
+            -H "Authorization: Bearer $SUPABASE_ANON_KEY" \
+            -H "Content-Type: application/json" \
+            -d '{}'

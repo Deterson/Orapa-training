@@ -62,6 +62,7 @@ marque par Google, obligation légale), il reste à le fournir.
 | `…000004_shots_count.sql` | colonne calculée `shots_count` (lasers + sondes, un seul compteur de tirs depuis la v1.0.17) ; `profile_stats()` recréée : la moyenne porte sur les tirs |
 | `…000003_delete_account.sql` | `delete_my_account()` : supprime le compte de l'appelant, ses parties partent en cascade |
 | `20261120000001_duels.sql` | duels contre l'IA (v3) : colonnes `mode` (entraînement ou duel) et `level` (niveau de l'IA), issue `draw` (égalité) réservée aux duels, proposition facultative pour un duel ; `profile_stats()` ne compte plus que l'entraînement ; `duel_stats()` : victoires, égalités et défaites par niveau. Un duel en cours reste local : il n'est enregistré qu'une fois terminé |
+| `20261217000001_keepalive.sql` | `keepalive()` : écrit l'heure du dernier appel dans une ligne unique (table `keepalive`, sans accès direct) ; appelable sans connexion |
 
 Les nouvelles migrations s'ajoutent à la suite (jamais de modification d'une migration déjà
 appliquée en production) et viennent avec leurs tests dans `supabase/tests/`.
@@ -77,6 +78,19 @@ appliquée en production) et viennent avec leurs tests dans `supabase/tests/`.
    Profil, déconnexion, puis suppression d'un compte de test.
 6. Vérifier dans Supabase (Table editor, Authentication) que la partie existe, puis que la
    suppression du compte a bien tout effacé.
+
+## Pause du plan gratuit
+
+Supabase met en pause un projet gratuit sans activité en base pendant une semaine (les données restent
+un an, réactivation depuis le tableau de bord). `.github/workflows/keepalive.yml` appelle
+`public.keepalive()` tous les trois jours avec la clé publique (mêmes variables `VITE_SUPABASE_*`).
+- **Projet déjà en pause :** le réactiver depuis le tableau de bord, appliquer la migration
+  `20261217000001_keepalive.sql`, puis lancer le workflow à la main (Actions → Activité Supabase →
+  *Run workflow*) pour vérifier la réponse.
+- GitHub désactive les workflows planifiés d'un dépôt sans activité pendant 60 jours : un push ou un
+  *Run workflow* les réactive.
+- La définition de l'« activité » est celle de Supabase et peut changer : en cas de nouvelle pause,
+  relire sa page *Project Pausing*.
 
 ## Politique de sécurité du contenu
 
