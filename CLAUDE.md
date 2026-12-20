@@ -5,11 +5,10 @@ Gameology ; édition française Miraludo). Le site génère une « mine » aléa
 gemmes cachées) et le joueur doit la reconstituer par déduction, en tirant des lasers, en
 prenant des notes et en plaçant ses propres gemmes, puis en soumettant sa solution.
 
-> Statut : **v1 livrée (v1.0.0)** ; **v3 livrée (v3.0.0)** : duel contre une IA à trois niveaux, éditeur de plateau, mode daltonien (voir « Duel contre l'IA ») ; **v2 complète côté code (v2.0.0)** : connexion Google,
+> Statut : **v1 livrée (v1.0.0)** ; **v3 livrée (v3.0.0)** : duel contre une IA à trois niveaux, éditeur de plateau, mode daltonien (voir « Duel contre l'IA ») ; **v2 livrée et en service (v2.0.0)** : connexion Google,
 > parties en cours et terminées enregistrées sur le compte, historique, profil, suppression du
 > compte (Supabase, [`docs/backend.md`](docs/backend.md)), barre du haut, routeur et accueil, une
-> seule partie à la fois sans compte. Reste la **mise en service** : projet Supabase, identifiant
-> Google, variables, puis un essai réel. `CLAUDE.md` et `docs/` sont la spécification.
+> seule partie à la fois sans compte. `CLAUDE.md` et `docs/` sont la spécification.
 
 ## Documentation (`docs/`)
 
@@ -427,13 +426,13 @@ v3.1 à v3.7 la **v4**.
   connexion Google (**fait**). v1.3 Modèle de données et sécurité par utilisateur, parties en cours
   et terminées (**fait**). v1.4 Parties enregistrées et historique (**fait**). v1.5 Vue Profil (nom,
   % de victoires, moyenne de tirs avant victoire) (**fait**, historique en page séparée). v1.6 Vie
-  privée et exploitation (**fait**). Reste la mise en service (voir `docs/backend.md`).
+  privée et exploitation (**fait**). En service (voir `docs/backend.md`).
 
 **Vers la v3 : plateau personnalisé et duel contre une IA**
 
 - v2.1 Éditeur de plateau, v2.2 Modèle du duel, v2.3 IA : connaissance du plateau adverse, v2.4 IA :
   stratégie et niveaux, v2.5 Interface du duel, v2.6 Sauvegarde et historique, v2.7 Équilibrage et mode
-  daltonien : **faits** (v3.0.0). Reste la mise en service (migration SQL, réglage des niveaux sur de vraies parties).
+  daltonien : **faits** (v3.0.0, migration appliquée). Reste le réglage des niveaux sur de vraies parties.
 
 **Vers la v4 : duel en direct**
 

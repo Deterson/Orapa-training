@@ -22,14 +22,13 @@ génération, de l'interface et de la soumission sont dans [`../CLAUDE.md`](../C
 **Fait**
 
 - **v1 livrée (v1.0.0)** : le jeu complet (règles, générateur à graine, tirs, sondes, gemmes, notes, soumission, sauvegarde locale, page Règles) ; ses évolutions v1.0.1 à v1.0.17 sont listées plus bas.
-- **v2 complète côté code (v2.0.0)** : connexion Google, parties en cours et terminées sur le compte, historique, profil, confidentialité et suppression du compte (Supabase) ; l'interface de jeu a été refondue de la v2.0.1 à la v2.0.27.
+- **v2 livrée et en service (v2.0.0)** : connexion Google, parties en cours et terminées sur le compte, historique, profil, confidentialité et suppression du compte (Supabase) ; l'interface de jeu a été refondue de la v2.0.1 à la v2.0.27.
 - **v3 livrée (v3.0.0)** : le joueur cache ses gemmes et affronte une IA à trois niveaux (tours alternés, règle du livret), éditeur de plateau avec code de partage, duels sauvegardés en local et, une fois terminés, dans l'historique et le profil (migration SQL), mode daltonien.
 
 **Reste à faire**
 
-- **Mise en service de la v2** : projet Supabase, identifiant Google, variables du dépôt, essai réel de la connexion et d'une partie complète ; contact et mentions légales si la loi l'exige.
 - **Restes des versions livrées** : essayer le site sur un vrai téléphone, confirmer les dimensions des gemmes sur les pièces, revoir une partie terminée case par case (non fait en v1.4).
-- **Mise en service de la v3** : appliquer la migration `20261120000001_duels.sql` (et lancer `npm run test:db`, non exécuté faute de Postgres), régler les niveaux de l'IA sur de vraies parties, valider le mode daltonien avec des joueurs concernés.
+- **Réglages de la v3** : régler les niveaux de l'IA sur de vraies parties, valider le mode daltonien avec des joueurs concernés.
 - **v4** (étapes v3.1 à v3.7) : duel en direct contre un autre joueur.
 - Les décisions en attente sont dans « Questions ouvertes », en bas de page.
 
@@ -169,12 +168,11 @@ est échappée partout (faille corrigée). Pas fait : revoir une partie case par
 Page Confidentialité (réduite depuis à la suppression du compte), suppression du compte (`delete_my_account()`, parties en cascade), un projet Supabase par
 environnement (variables du dépôt en production), politique de sécurité du contenu et test anti-secret.
 
-### Critères de sortie : livraison de la v2 (v2.0.0)
+### Critères de sortie : livraison de la v2 (v2.0.0) : atteints
 
-**Code et tests atteints :** trois vues, historique et profil exacts, aucun accès aux données d'autrui (tests SQL
-en CI), v1 inchangée sans variables. **Reste pour la mise en service :** essayer la connexion Google réelle et une
-partie complète (projet Supabase et variables du dépôt créés), et fournir une politique de confidentialité publique
-(contact, mentions légales) si Google ou la loi l'exigent.
+Trois vues, historique et profil exacts, aucun accès aux données d'autrui (tests SQL
+en CI), v1 inchangée sans variables. En service : projet Supabase (toutes les migrations, activité
+régulière), connexion Google réelle et partie complète vérifiées.
 
 ### Notes de conception pour la v2
 
