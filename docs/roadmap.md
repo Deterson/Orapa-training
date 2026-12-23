@@ -29,7 +29,7 @@ génération, de l'interface et de la soumission sont dans [`../CLAUDE.md`](../C
 
 - **Restes des versions livrées** : essayer le site sur un vrai téléphone, confirmer les dimensions des gemmes sur les pièces, revoir une partie terminée case par case (non fait en v1.4).
 - **Réglages de la v3** : régler les niveaux de l'IA sur de vraies parties, valider le mode daltonien avec des joueurs concernés.
-- **v4** (étapes v3.1 à v3.7) : duel en direct contre un autre joueur.
+- **v4** (étapes v3.1 à v3.7) : duel en direct contre un autre joueur ; v3.1 et v3.2 faites. Pour l'essayer en vrai : appliquer la migration `20261223000001_rooms.sql` et activer la connexion anonyme dans Supabase ([`backend.md`](backend.md)).
 - Les décisions en attente sont dans « Questions ouvertes », en bas de page.
 
 ---
@@ -228,65 +228,66 @@ Un joueur construit son plateau et joue une partie complète contre l'IA aux tro
 
 ## Vers la v4 : duel en direct contre un autre joueur (étapes v3.1 à v3.7)
 
-**Objectif :** la partie de la v3, mais l'adversaire est **une autre personne**, en ligne et en
-temps réel. C'est le jeu de société, à distance.
+**Objectif :** jouer le duel de la v3 contre une vraie personne, en ligne. On invite son adversaire
+avec un lien. Un **arbitre** sur le serveur garde les deux plateaux et répond aux tirs : personne ne peut
+lire le plateau de l'autre, ni mentir.
 
-**Dépend de :** v2 (comptes, pour identifier les joueurs) et v3 (éditeur de plateau, règles du
-duel, interface du duel).
+### v3.1 Décisions d'architecture (S) : fait
 
-**Difficulté centrale : la confiance.** Chaque joueur cache son plateau, mais quelqu'un doit répondre
-aux lasers de l'autre sans révéler le plateau. Deux approches :
-- **Arbitre serveur (recommandé)** : les deux plateaux sont stockés côté serveur, inaccessibles aux
-  joueurs ; le serveur calcule chaque réponse. Comme `src/game/` est du TypeScript pur sans DOM, le
-  même code (`shoot`, `probeCell`, `isCorrect`) peut tourner dans une fonction serveur.
-- **Pair à pair avec engagement** (sans serveur de jeu) : chaque joueur publie l'empreinte de son
-  plateau au départ, répond lui-même aux questions, puis révèle son plateau à la fin pour vérifier
-  que toutes ses réponses étaient exactes. Plus léger, mais la triche n'est détectée qu'après coup.
+L'arbitre tourne dans des **Edge Functions Supabase**, avec le code de `src/game/` ; les coups arrivent en
+direct par **Supabase Realtime**. Pas de compte obligatoire : un jeton anonyme dans le navigateur identifie le
+joueur. Le duel contre l'IA reste calculé dans le navigateur (un coup Expert, jusqu'à 1,8 s sur PC, est trop
+lourd pour une Edge Function, limitée à 2 s).
 
-### v3.1 Décisions d'architecture (S)
+### v3.2 Joueurs et salles (M) : fait
 
-- Arbitre serveur ou pair à pair ; technologie temps réel (par exemple Supabase Realtime) ; compte
-  obligatoire ou invité ; coût et quotas.
+Jeton anonyme, salles rejointes par un lien, plateaux validés que l'adversaire ne peut pas lire. La page `#/salle` n'a
+pas encore de bouton (v3.5) ; un joueur anonyme qui se connecte à Google ne garde pas ses salles.
 
-### v3.2 Salles et invitations (M)
+### v3.3 Arbitre (L)
 
-- Créer une salle (code ou lien), la rejoindre, signaler qu'on est prêt, chacun envoie son plateau
-  **sans que l'autre puisse le lire** (règles de sécurité par ligne, ou plateau écrit seulement).
-- **Fini quand :** deux comptes se retrouvent dans une salle et valident chacun leur plateau.
+- Il vérifie les plateaux (règles a à e).
+- Il répond aux tirs et aux sondes, et juge les propositions.
+- Il refuse un coup joué hors de son tour.
+- Il note tous les coups en base.
+- **Fini quand :** une partie complète se joue par des appels au serveur, sans interface.
 
-### v3.3 Arbitre serveur (L)
+### v3.4 Temps réel (M)
 
-- Fonction serveur qui valide un plateau (règles a à e), répond aux lasers et aux sondes, vérifie les
-  propositions, impose l'ordre des tours et tient le journal de la partie.
-- Réutilise `src/game/` tel quel ; tests partagés avec le front.
+- Le coup d'un joueur s'affiche aussitôt chez l'autre.
+- On voit si l'adversaire est connecté.
+- Un coup envoyé deux fois ne compte qu'une fois.
+- **Fini quand :** deux navigateurs montrent toujours la même partie.
 
-### v3.4 Synchronisation temps réel et tours (M)
+### v3.5 Interface (L)
 
-- Canal temps réel entre les deux joueurs et l'arbitre, machine d'états de la partie, messages
-  idempotents (un message rejoué ne change rien), ordre garanti, interface qui reflète l'état serveur.
+- L'accueil propose « Duel en ligne ».
+- Une salle d'attente montre le lien à partager.
+- L'écran de duel de la v3 accepte un adversaire distant à la place de l'IA.
+- Le résultat s'affiche chez les deux joueurs.
+- **Fini quand :** deux personnes jouent une partie du début à la fin, sur ordinateur et sur téléphone.
 
-### v3.5 Robustesse (M)
+### v3.6 Coupures et abandon (M)
 
-- Déconnexion et reprise de la partie, délai maximal par tour, abandon et victoire par forfait,
-  même compte ouvert dans deux onglets.
+- On retrouve sa partie après un rechargement ou une perte de connexion.
+- On peut abandonner. On gagne par forfait si l'autre ne revient pas.
+- La même partie ouverte dans deux onglets ne pose pas de problème.
+- **Fini quand :** aucune coupure ne fait perdre la partie.
 
-### v3.6 Interface de la partie en direct (M)
+### v3.7 Sécurité et mise en ligne (M)
 
-- Réutilise l'écran de duel de la v3 : salle d'attente, état de l'adversaire (connecté, joue),
-  notification de son tour, résultat partagé.
+- Un test joue une partie entre deux clients simulés. Il vérifie que le plateau d'un joueur n'est jamais envoyé
+  à l'autre avant la fin.
+- Le nombre d'appels par joueur est limité. Les vieilles salles et leurs données sont supprimées.
+- GitHub Actions publie l'arbitre avec le site.
+- **Fini quand :** la v4 est en ligne et une vraie partie a été jouée.
 
-### v3.7 Sécurité, classement et vie privée (M)
+### Après la v4 (optionnel)
 
-- Tests de bout en bout avec **deux clients simulés** ; propriété vérifiée : le plateau d'un joueur
-  n'apparaît dans **aucun** message envoyé à l'autre.
-- Limitation de débit, signalement d'abus minimal, suppression des données (RGPD).
-- Optionnel : classement (Elo) et historique des parties en direct.
-
-### Critères de sortie : livraison de la v4
-
-- Deux personnes jouent une partie complète en direct, sur ordinateur et téléphone.
-- Aucune fuite du plateau adverse, aucune triche possible côté client.
-- Une déconnexion ne détruit pas la partie.
+- Chronomètre par tour.
+- Historique des parties en ligne et classement.
+- Adversaire au hasard.
+- Duel contre l'IA arbitré par le serveur, pour des scores plus fiables.
 
 ---
 
@@ -345,6 +346,7 @@ Une ligne par version, dans l'ordre.
 - **v3.0.3** : onglets « Gemmes » et « Crayon » à droite, « Tir » au-dessus de la grille et « Soumettre » dessous, « Vide » par glissement (épargné par la gomme), ligne droite en bascule, encre noire et pastille « À vous » retirées, historique collé à gauche.
 - **v3.0.4** : bouton « Tir » aligné sur le bord gauche du plateau ; page Confidentialité réservée aux personnes connectées et réduite à la suppression du compte.
 - **v3.0.5** : duel : alerte quand l'IA propose la première, défaite expliquée, et sur son propre plateau seules les gemmes mal placées par l'IA sont en rouge.
+- **v3.0.6** : salles du duel en ligne (étape v3.2) : jeton anonyme, lien d'invitation, un plateau validé par joueur ; page sans bouton tant que la partie ne se joue pas.
 
 ## Questions ouvertes
 
@@ -352,8 +354,8 @@ Une ligne par version, dans l'ordre.
 - ~~Duel (v3) : règle de fin.~~ Décidé en v3.0.0 : **règle du livret** (une erreur = défaite, dernier tour au second si le premier trouve, égalité) ; variante indulgente possible via des constantes (`DUEL_RULES`, `MAX_ATTEMPTS`).
 - ~~IA (v3) : exécutée dans le navigateur~~ Décidé en v3.0.0 : oui, dans un Web Worker.
 - Duel : extensions au choix (décidé) ; l'IA y est mesurée depuis v3.0.1 (banc d'essai), reste à la régler sur de vraies parties.
-- **En direct (v4) :** arbitre serveur ou pair à pair avec engagement ? Compte obligatoire ou
-  invités ? Chronomètre par tour ?
+- ~~**En direct (v4) :** arbitre serveur ou pair à pair ? Compte obligatoire ? Chronomètre ?~~ Décidé :
+  arbitre serveur (Edge Functions Supabase), jeton anonyme sans compte obligatoire, chronomètre après la v4.
 - Soumission : une seule tentative (comme à deux joueurs, une erreur = défaite) ou
   plusieurs essais ?
 - ~~Un « sondage de case » compte-t-il dans le nombre de lasers ?~~ Décidé en v1.0.17 : oui, un seul

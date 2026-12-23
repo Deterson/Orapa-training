@@ -1,0 +1,117 @@
+/**
+ * Salles du duel en ligne (voir supabase/migrations/…_rooms.sql). Tout passe par des fonctions de la base :
+ * un joueur n'y lit que son propre plateau. De l'adversaire, il sait s'il est là et s'il a validé.
+ */
+import type { Extensions, Placement } from '../game/gems';
+import { extensionsCode, extensionsFromCode } from '../game/record';
+import { isRecord, parsePlacement } from '../game/save';
+
+/** Une salle, telle que ce joueur la voit. */
+export interface Room {
+  code: string;
+  extensions: Extensions;
+  createdAt: string;
+  opponentJoined: boolean;
+  /** L'adversaire a validé son plateau. */
+  opponentReady: boolean;
+  /** Son propre plateau, une fois validé. */
+  board: Placement[] | null;
+}
+
+/**
+ * `conflict` : salle complète (en la rejoignant) ou plateau déjà validé (en l'envoyant) ;
+ * `failed` : réseau ou serveur, on peut réessayer.
+ */
+export type RoomErrorKind = 'notFound' | 'conflict' | 'tooMany' | 'invalid' | 'failed';
+
+export class RoomError extends Error {
+  readonly kind: RoomErrorKind;
+  constructor(kind: RoomErrorKind, message: string) {
+    super(message);
+    this.name = 'RoomError';
+    this.kind = kind;
+  }
+}
+
+export interface RoomsService {
+  create(extensions: Readonly<Extensions>): Promise<Room>;
+  /** Entre dans une salle par son code, ou retrouve la sienne. */
+  join(code: string): Promise<Room>;
+  state(code: string): Promise<Room>;
+  /** Valide son plateau, définitivement. Renvoyer le même plateau est sans effet. */
+  submitBoard(code: string, board: readonly Placement[]): Promise<Room>;
+  /** Ses dernières salles, la plus récente d'abord. */
+  mine(): Promise<Room[]>;
+}
+
+type RpcResult = { data: unknown; error: { message: string; code?: string } | null };
+
+/** La partie du client Supabase utilisée ici (remplaçable dans les tests). */
+export interface RoomsClientLike {
+  rpc(fn: string, args?: Record<string, unknown>): PromiseLike<RpcResult>;
+}
+
+/** Forme d'un code de salle (celui du lien d'invitation). */
+export const ROOM_CODE = /^[0-9a-f]{10}$/;
+
+const KINDS: Record<string, RoomErrorKind> = {
+  PT400: 'invalid',
+  PT404: 'notFound',
+  PT409: 'conflict',
+  PT429: 'tooMany',
+};
+
+export function parseRoom(value: unknown): Room | null {
+  if (!isRecord(value)) return null;
+  const { code, extensions, createdAt, opponentJoined, opponentReady, board } = value;
+  if (typeof code !== 'string' || !ROOM_CODE.test(code)) return null;
+  if (typeof extensions !== 'string' || typeof createdAt !== 'string') return null;
+  if (typeof opponentJoined !== 'boolean' || typeof opponentReady !== 'boolean') return null;
+  let placements: Placement[] | null = null;
+  if (board !== null && board !== undefined) {
+    if (!Array.isArray(board)) return null;
+    const parsed = board.map(parsePlacement);
+    if (parsed.some((placement) => placement === null)) return null;
+    placements = parsed as Placement[];
+  }
+  return {
+    code,
+    extensions: extensionsFromCode(extensions),
+    createdAt,
+    opponentJoined,
+    opponentReady,
+    board: placements,
+  };
+}
+
+export function createRoomsService(client: RoomsClientLike): RoomsService {
+  const call = async (fn: string, args?: Record<string, unknown>): Promise<unknown> => {
+    let result: RpcResult;
+    try {
+      result = await client.rpc(fn, args);
+    } catch (error) {
+      throw new RoomError('failed', error instanceof Error ? error.message : 'Réseau indisponible');
+    }
+    const { data, error } = result;
+    if (error) throw new RoomError(KINDS[error.code ?? ''] ?? 'failed', error.message);
+    return data;
+  };
+
+  const room = async (fn: string, args: Record<string, unknown>): Promise<Room> => {
+    const parsed = parseRoom(await call(fn, args));
+    if (parsed === null) throw new RoomError('failed', 'Salle illisible');
+    return parsed;
+  };
+
+  return {
+    create: (extensions) => room('create_room', { p_extensions: extensionsCode(extensions) }),
+    join: (code) => room('join_room', { p_code: code }),
+    state: (code) => room('room_state', { p_code: code }),
+    submitBoard: (code, board) => room('submit_board', { p_code: code, p_board: board }),
+    mine: async () => {
+      const data = await call('my_rooms');
+      const rows = Array.isArray(data) ? (data as unknown[]) : [];
+      return rows.map(parseRoom).filter((entry): entry is Room => entry !== null);
+    },
+  };
+}

@@ -4,11 +4,13 @@
  */
 import { type AuthService, createAuthService } from './auth';
 import { type GamesClientLike, type GamesService, createGamesService } from './games';
+import { type RoomsClientLike, type RoomsService, createRoomsService } from './rooms';
 import { readConfig } from './config';
 
 export interface Backend {
   auth: AuthService;
   games: GamesService;
+  rooms: RoomsService;
 }
 
 /** Adresse de retour après Google : la page sans paramètres (la partie est sauvegardée en local). */
@@ -28,6 +30,7 @@ export async function connectBackend(
     return {
       auth: createAuthService(client, returnUrl),
       games: createGamesService(client as unknown as GamesClientLike),
+      rooms: createRoomsService(client as unknown as RoomsClientLike),
     };
   } catch {
     return null;

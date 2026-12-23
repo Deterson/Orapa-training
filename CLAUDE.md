@@ -100,7 +100,7 @@ Résumé ; le détail et les tableaux sont dans `docs/regles.md`.
 ## Vues du site (v2)
 
 Détail dans la section « Vues et compte » de [`docs/roadmap.md`](docs/roadmap.md). Navigation par
-l'adresse (`ui/router.ts`) : `#/` accueil (par défaut), `#/partie`, `#/duel` (plateau du joueur avant un duel), `#/regles`, `#/historique`,
+l'adresse (`ui/router.ts`) : `#/` accueil (par défaut), `#/partie`, `#/duel` (plateau du joueur avant un duel), `#/salle` et `#/salle/<code>` (duel en ligne, en construction : aucun bouton n'y mène avant la v3.5), `#/regles`, `#/historique`,
 `#/profil`, `#/confidentialite` ; les anciennes adresses (`#regles`, `#historique`…) restent
 comprises. Un lien `?seed=…` (avec `ext=`) lance cette mine directement. `#/confidentialite` est **réservée à un
 compte connecté** (sinon retour à l'accueil, lien absent) : elle ne contient que **« Supprimer mon compte »**, avec
@@ -344,12 +344,14 @@ src/
     historyCards.ts # ✔ cartes de l'historique : tirs et sondes (« B6 = ● »), pastilles de couleur
     scrollbar.ts   # ✔ barre de défilement légère en surimpression (historique des tirs)
     duelPanel.ts   # ✔ duel : fenêtre des options, page Plateau, plateau du joueur, indication du tour
+    roomPanel.ts   # ✔ duel en ligne : page des salles, barre de la salle, plateau validé
     aiClient.ts    # ✔ accès à l'IA : Web Worker (aiWorker.ts) ou calcul dans la page
     colorblind.ts  # ✔ mode daltonien : choix mémorisé, palette et motifs (palette.ts)
   backend/     # v2 : Supabase (chargé à la demande, absent sans configuration)
     config.ts      # ✔ variables VITE_SUPABASE_*
-    auth.ts        # ✔ connexion Google
+    auth.ts        # ✔ connexion Google, jeton anonyme du duel en ligne
     games.ts       # ✔ enregistrement et lecture des parties (table `games`)
+    rooms.ts       # ✔ salles du duel en ligne (fonctions SQL)
     outbox.ts      # ✔ file d'envoi locale, un utilisateur par entrée
     sync.ts        # ✔ synchronisation espacée des parties en cours
     index.ts       # ✔ crée le client
@@ -436,9 +438,9 @@ v3.1 à v3.7 la **v4**.
 
 **Vers la v4 : duel en direct**
 
-- v3.1 Décisions d'architecture. v3.2 Salles et invitations. v3.3 Arbitre serveur (réutilise
-  `src/game/`). v3.4 Synchronisation temps réel et tours. v3.5 Robustesse (déconnexions, forfaits).
-  v3.6 Interface en direct. v3.7 Sécurité, classement, vie privée.
+- v3.1 Décisions d'architecture (**fait** : Edge Functions et Realtime de Supabase, jeton anonyme sans compte
+  obligatoire, IA toujours calculée dans le navigateur). v3.2 Joueurs et salles (**fait**). v3.3 Arbitre (réutilise
+  `src/game/`). v3.4 Temps réel. v3.5 Interface. v3.6 Coupures et abandon. v3.7 Sécurité et mise en ligne.
 
 ## Questions ouvertes
 

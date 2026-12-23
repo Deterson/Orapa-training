@@ -199,6 +199,21 @@ export const fr = {
     wait: "Ce n'est pas votre tour.",
     resume: 'Reprendre le duel',
   },
+  /** Duel en ligne : salles et invitation. */
+  online: {
+    title: 'Duel en ligne',
+    create: 'Créer',
+    mine: 'Mes duels',
+    link: 'Lien',
+    absent: 'Adversaire absent',
+    placing: 'Adversaire présent',
+    ready: 'Adversaire prêt',
+    notFound: 'Salle introuvable',
+    full: 'Salle complète',
+    failed: 'Connexion impossible.',
+    sendFailed: 'Envoi impossible.',
+    tooMany: 'Trop de salles.',
+  },
 } as const;
 
 export type Strings = typeof fr;

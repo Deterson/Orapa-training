@@ -1,6 +1,9 @@
 /**
  * Connexion Google, au-dessus d'un client Supabase. Le service ne connaît que ce dont l'interface a
  * besoin (identifiant, nom, avatar) : rien d'autre n'est gardé du compte Google.
+ *
+ * Le duel en ligne se joue aussi sans compte : le navigateur garde alors un jeton anonyme. Pour le reste du
+ * site, un joueur anonyme n'est pas connecté (ni historique, ni profil).
  */
 
 /** Ce que le site retient d'un utilisateur connecté. */
@@ -20,6 +23,10 @@ export interface AuthService {
   /** Ouvre la page de connexion Google (la page est quittée puis rechargée au retour). */
   signIn(): Promise<void>;
   signOut(): Promise<void>;
+  /** Identité de joueur déjà présente dans ce navigateur (compte ou jeton anonyme), ou null. */
+  player(): Promise<string | null>;
+  /** La même, en créant un jeton anonyme s'il n'y en a pas. */
+  ensurePlayer(): Promise<string>;
   /**
    * Supprime le compte et toutes ses parties (définitif), puis termine la session. Échoue sans
    * rien supprimer si la base refuse.
@@ -30,7 +37,14 @@ export interface AuthService {
 /** La partie du client Supabase utilisée ici (permet de la remplacer dans les tests). */
 export interface AuthClientLike {
   auth: {
-    getSession(): Promise<{ data: { session: { user: SupabaseUserLike } | null } }>;
+    getSession(): Promise<{
+      data: { session: { user: SupabaseUserLike } | null };
+      error?: { message: string } | null;
+    }>;
+    signInAnonymously(): Promise<{
+      data: { user: SupabaseUserLike | null };
+      error: { message: string } | null;
+    }>;
     onAuthStateChange(
       callback: (event: string, session: { user: SupabaseUserLike } | null) => void,
     ): {
@@ -49,6 +63,7 @@ export interface AuthClientLike {
 
 export interface SupabaseUserLike {
   id: string;
+  is_anonymous?: boolean;
   user_metadata?: Record<string, unknown> | null;
 }
 
@@ -62,9 +77,12 @@ function httpsUrl(value: string): string | null {
   }
 }
 
-/** Nom et avatar d'après les métadonnées du compte Google ; l'avatar doit être une adresse https. */
+/**
+ * Nom et avatar d'après les métadonnées du compte Google ; l'avatar doit être une adresse https. Un joueur
+ * anonyme n'a pas de compte.
+ */
 export function toAccountUser(user: SupabaseUserLike | null | undefined): AccountUser | null {
-  if (!user || typeof user.id !== 'string' || !user.id) return null;
+  if (!user || typeof user.id !== 'string' || !user.id || user.is_anonymous) return null;
   const meta = user.user_metadata ?? {};
   const name = text(meta['full_name']) || text(meta['name']) || '';
   const avatar = text(meta['avatar_url']) || text(meta['picture']);
@@ -97,8 +115,34 @@ export function createAuthService(client: AuthClientLike, redirectTo: () => stri
     })
     .catch(() => current);
 
+  const player = async (): Promise<string | null> => {
+    await ready;
+    const { data, error } = await client.auth.getSession();
+    // Session illisible pour l'instant (réseau coupé pendant son renouvellement) : ne surtout pas la croire
+    // absente, un nouveau jeton anonyme écraserait l'ancien et le joueur perdrait ses parties.
+    if (error) throw new Error(error.message);
+    return data.session?.user.id ?? null;
+  };
+
+  /** Un seul jeton demandé à la fois, même si deux pages le réclament ensemble. */
+  let creating: Promise<string> | null = null;
+  const createPlayer = async (): Promise<string> => {
+    const { data, error } = await client.auth.signInAnonymously();
+    if (error || !data.user) throw new Error(error?.message ?? 'Jeton anonyme refusé');
+    return data.user.id;
+  };
+
   return {
     current: () => current,
+    player,
+    ensurePlayer: async () => {
+      const existing = await player();
+      if (existing !== null) return existing;
+      creating ??= createPlayer().finally(() => {
+        creating = null;
+      });
+      return creating;
+    },
     ready: () => ready,
     onChange: (listener) => {
       listeners.add(listener);

@@ -26,7 +26,7 @@ aucun appel réseau. Le jeu reste jouable sans compte.
 
 1. **Créer le projet** sur supabase.com (région proche, par exemple Paris).
 2. **Appliquer les migrations** de `supabase/migrations/`, dans l'ordre : soit avec la CLI
-   (`supabase link` puis `supabase db push`), soit en collant les fichiers un par un dans
+   (`npx supabase link` puis `npx supabase db push --remote` ; la CLI est installée avec le projet), soit en collant les fichiers un par un dans
    *SQL Editor*.
 3. **Créer l'identifiant OAuth Google** (Google Cloud Console → APIs & Services → Identifiants →
    *ID client OAuth*, type « Application Web ») :
@@ -39,7 +39,9 @@ aucun appel réseau. Le jeu reste jouable sans compte.
 5. **Autoriser les adresses du site** : Authentication → URL Configuration :
    - *Site URL* : `https://deterson.github.io/Orapa-training/`
    - *Redirect URLs* : cette même adresse, plus `http://localhost:5173/**` pour le développement.
-6. Renseigner les deux variables ci-dessus et redéployer.
+6. **Activer la connexion anonyme** (duel en ligne sans compte) : Authentication → Sign In / Providers →
+   *Allow anonymous sign-ins*. Sans elle, seuls les joueurs connectés à Google peuvent ouvrir une salle.
+7. Renseigner les deux variables ci-dessus et redéployer.
 
 ## Ce que le site demande à Google et conserve
 
@@ -62,6 +64,13 @@ de politique de confidentialité** ni de mentions légales (décision du propri�
 | `…000003_delete_account.sql` | `delete_my_account()` : supprime le compte de l'appelant, ses parties partent en cascade |
 | `20261120000001_duels.sql` | duels contre l'IA (v3) : colonnes `mode` (entraînement ou duel) et `level` (niveau de l'IA), issue `draw` (égalité) réservée aux duels, proposition facultative pour un duel ; `profile_stats()` ne compte plus que l'entraînement ; `duel_stats()` : victoires, égalités et défaites par niveau. Un duel en cours reste local : il n'est enregistré qu'une fois terminé |
 | `20261217000001_keepalive.sql` | `keepalive()` : écrit l'heure du dernier appel dans une ligne unique (table `keepalive`, sans accès direct) ; appelable sans connexion |
+| `20261223000001_rooms.sql` | salles du duel en ligne : tables `rooms` et `room_boards` **sans aucun accès direct** ; `create_room`, `join_room`, `room_state`, `submit_board`, `my_rooms` ne montrent à un joueur que son propre plateau. La base vérifie la liste des gemmes ; les règles a à e seront vérifiées par l'arbitre (v3.3) |
+
+Un **joueur anonyme** est un utilisateur Supabase ordinaire (rôle `authenticated`, `is_anonymous`), dont le jeton reste
+dans le navigateur. Il n'est créé qu'en créant ou en ouvrant une salle, et le site ne le montre pas comme connecté.
+Les règles d'accès sont donc les mêmes que pour un compte Google : chaque politique compare `user_id` à `auth.uid()`, et
+les salles ne passent que par leurs fonctions. **Toute nouvelle table doit suivre cette règle** : le rôle
+`authenticated` ne suffit jamais à donner un accès, puisque n'importe qui peut l'obtenir.
 
 Les nouvelles migrations s'ajoutent à la suite (jamais de modification d'une migration déjà
 appliquée en production) et viennent avec leurs tests dans `supabase/tests/`.

@@ -57,6 +57,8 @@ export interface SetupModel {
   valid: boolean;
   /** Message sous le code (« Copié », « Code invalide »), vide sinon. */
   notice: string;
+  /** Duel en ligne : la barre de la salle, sous le titre. */
+  bar?: string;
 }
 
 /** Page du plateau : le joueur cache ses gemmes avant le duel. */
@@ -75,6 +77,7 @@ export function duelSetupPage(model: SetupModel): string {
     <p class="hint" role="status">${escapeHtml(model.notice)}</p>`;
   return `<article class="duel-setup">
     <h1 class="setup-title">${t.duel.setupTitle}</h1>
+    ${model.bar ?? ''}
     <div class="play is-setup">
       <section class="play-center" id="plateau" tabindex="-1" aria-label="${t.duel.setupTitle}">${editorBoardSvg(model)}</section>
       <aside class="play-side">

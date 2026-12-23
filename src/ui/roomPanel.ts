@@ -1,0 +1,90 @@
+/**
+ * Duel en ligne, avant la partie : la page des salles (créer, retrouver les siennes) et la salle elle-même
+ * (lien d'invitation, état de l'adversaire, son propre plateau). La construction du plateau est la page
+ * « Plateau » du duel contre l'IA (`duelSetupPage`), avec la barre de la salle au-dessus.
+ */
+import type { Room } from '../backend/rooms';
+import { type Extensions, type Placement } from '../game/gems';
+import { ownBoardSvg } from './duelPanel';
+import { formatDate } from './format';
+import { escapeHtml } from './html';
+import { t } from './strings';
+
+export interface RoomsModel {
+  /** Cases cochées pour la salle à créer. */
+  extensions: Readonly<Extensions>;
+  /** Une salle est en train d'être créée. */
+  creating: boolean;
+  rooms: readonly Room[];
+  /** Message d'erreur, vide sinon. */
+  notice: string;
+}
+
+function extensionsText(extensions: Readonly<Extensions>): string {
+  const names = [
+    extensions.diamond ? t.extensions.diamond : '',
+    extensions.blackBody ? t.extensions.blackBody : '',
+  ];
+  return names.filter(Boolean).join(' · ') || t.extensions.none;
+}
+
+export function opponentText(room: Pick<Room, 'opponentJoined' | 'opponentReady'>): string {
+  if (room.opponentReady) return t.online.ready;
+  return room.opponentJoined ? t.online.placing : t.online.absent;
+}
+
+function roomItem(room: Room): string {
+  return `<li class="home-remote">
+    <p class="hc-line"><span class="ext-chip">${extensionsText(room.extensions)}</span> · ${opponentText(room)} · <span class="hc-date">${escapeHtml(formatDate(room.createdAt))}</span></p>
+    <div class="actions"><button type="button" data-action="open-room" data-code="${escapeHtml(room.code)}">${t.actions.resume}</button></div>
+  </li>`;
+}
+
+export function roomsPage(model: RoomsModel): string {
+  const check = (id: string, checked: boolean, label: string): string =>
+    `<label class="check"><input type="checkbox" id="${id}"${checked ? ' checked' : ''} />${label}</label>`;
+  const mine =
+    model.rooms.length === 0
+      ? ''
+      : `<section class="home-others" aria-label="${t.online.mine}"><h2>${t.online.mine}</h2><ul class="home-list">${model.rooms.map(roomItem).join('')}</ul></section>`;
+  return `<div class="home">
+    <h1 class="setup-title">${t.online.title}</h1>
+    <div>${check('room-ext-diamond', model.extensions.diamond, t.options.diamond)}${check('room-ext-black', model.extensions.blackBody, t.options.blackBody)}</div>
+    <button type="button" class="big" data-action="create-room"${model.creating ? ' disabled' : ''}>${t.online.create}</button>
+    ${model.notice ? `<p class="warning" role="alert">${model.notice}</p>` : ''}
+    ${mine}
+  </div>`;
+}
+
+export interface RoomBarModel {
+  room: Room;
+  /** Lien d'invitation complet. */
+  link: string;
+  /** Le lien vient d'être copié. */
+  copied: boolean;
+}
+
+/** Barre de la salle : le lien tant que l'adversaire manque, les extensions, l'état de l'adversaire. */
+export function roomBarHtml({ room, link, copied }: RoomBarModel): string {
+  const invite = room.opponentJoined
+    ? ''
+    : `<div class="code-row room-link"><label class="code-label">${t.online.link}<input type="text" id="room-link" readonly value="${escapeHtml(link)}" /></label><button type="button" class="ghost" data-action="copy-room-link">${copied ? t.duel.copied : t.duel.copy}</button></div>`;
+  return `<div class="room-bar">${invite}<span class="ext-chip" title="Extensions">${extensionsText(room.extensions)}</span><span class="turn-chip${room.opponentReady ? ' is-mine' : ''}" role="status">${opponentText(room)}</span></div>`;
+}
+
+/** Son plateau est validé : il ne bouge plus, on attend l'adversaire. */
+export function roomBoardPage(bar: string, board: readonly Placement[]): string {
+  return `<article class="duel-setup">
+    <h1 class="setup-title">${t.duel.ownBoard}</h1>
+    ${bar}
+    <div class="room-board">${ownBoardSvg({ board, shots: [], probes: [], fresh: { shot: null, probe: null } })}</div>
+  </article>`;
+}
+
+/** La salle ne s'ouvre pas : la raison, et « Réessayer » si cela peut servir. */
+export function roomProblemPage(message: string, retry: boolean): string {
+  return `<div class="home">
+    <h1 class="setup-title">${t.online.title}</h1>
+    <p class="warning" role="alert">${message}${retry ? ` <button type="button" class="ghost" data-action="retry-room">${t.home.retry}</button>` : ''}</p>
+  </div>`;
+}

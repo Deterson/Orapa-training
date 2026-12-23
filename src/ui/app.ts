@@ -83,6 +83,7 @@ import {
   MAX_PLAYING,
   type PlayingSummary,
   buildProgress,
+  extensionsCode,
   extensionsFromCode,
   type ProfileStats,
   buildRecord,
@@ -90,11 +91,12 @@ import {
   recordToRow,
 } from '../game/record';
 import { browserOutbox } from '../backend/outbox';
+import { type Room, RoomError } from '../backend/rooms';
 import { formatTime, plural } from './format';
 import { escapeHtml } from './html';
 import { headerHtml } from './header';
 import { homePage } from './home';
-import { type View, parseRoute, routeHash } from './router';
+import { type View, parseRoomCode, parseRoute, roomHash, routeHash } from './router';
 import { type DeletionStep, privacyPage } from './privacy';
 import { profilePage } from './profile';
 import { historyPage, isHistoryFilter, isHistorySort, pageCount } from './history';
@@ -116,12 +118,31 @@ import {
 } from './duelPanel';
 import { type ImmersiveTool, immersiveBoardSvg } from './immersiveBoard';
 import { gemOrigin, gemSize, trayHtml } from './solutionBoard';
+import { roomBarHtml, roomBoardPage, roomProblemPage, roomsPage } from './roomPanel';
 
 type Phase = 'idle' | 'loading' | 'options' | 'ready' | 'error';
 /** Fenêtre modale ouverte : « Nouvelle partie » sans compte alors qu'une partie est en cours (elle serait perdue). */
 type Ask = { kind: 'replace'; next: 'training' | 'duel' };
 /** Infobulle temporaire, en bas de l'écran : « signal perdu », ou résumé d'un tir déjà fait (son numéro). */
 type Toast = { kind: 'lost' } | { kind: 'recap'; n: number } | { kind: 'wait' };
+
+/** Plateau en construction (duel contre l'IA ou en ligne). */
+interface BoardDraft {
+  extensions: Extensions;
+  solution: Solution;
+  notice: string;
+}
+
+/** Salle affichée (`#/salle/<code>`). */
+interface RoomState {
+  code: string;
+  status: 'loading' | 'ready' | 'notFound' | 'full' | 'failed';
+  room: Room | null;
+  draft: BoardDraft | null;
+  /** Le plateau part au serveur. */
+  sending: boolean;
+  copied: boolean;
+}
 
 interface State {
   phase: Phase;
@@ -178,7 +199,11 @@ interface State {
   /** Fenêtre de début de duel (extensions et niveau) ; null quand elle est fermée. */
   chooseDuel: DuelChoice | null;
   /** Plateau du joueur en construction (page « Plateau ») ; null hors de cette page. */
-  setup: { extensions: Extensions; level: AiLevel; solution: Solution; notice: string } | null;
+  setup: (BoardDraft & { level: AiLevel }) | null;
+  /** Page des salles du duel en ligne : la salle à créer et celles du joueur. */
+  rooms: { extensions: Extensions; creating: boolean; rooms: Room[]; notice: string };
+  /** Salle affichée ; null hors de cette page. */
+  room: RoomState | null;
   /** Dernière question de l'IA, pour animer sa marque sur le plateau du joueur. */
   aiFresh: { shot: number | null; probe: string | null };
   /** L'animation du dernier tir ou de la dernière sonde a déjà été dessinée : un nouvel affichage ne la rejoue pas. */
@@ -225,6 +250,9 @@ interface State {
 }
 
 const HISTORY_PAGE_SIZE = 20;
+
+/** Intervalle entre deux lectures de la salle, en attendant l'adversaire (ms). */
+const ROOM_POLL_MS = 3_000;
 
 /** Identifiant d'une partie : un UUID tiré par le navigateur. */
 function newGameId(): string {
@@ -394,6 +422,8 @@ export function startApp(
     ai: null,
     aiThinking: false,
     chooseDuel: null,
+    rooms: { extensions: { ...NO_EXTENSIONS }, creating: false, rooms: [], notice: '' },
+    room: null,
     setup: null,
     aiFresh: { shot: null, probe: null },
     freshShown: true,
@@ -833,6 +863,28 @@ export function startApp(
     state.session !== null || state.phase === 'loading' || state.phase === 'error';
 
   /** Barre du haut + contenu + éléments communs (modale, annonces pour lecteurs d'écran). */
+  const roomBar = (current: RoomState & { room: Room }): string =>
+    roomBarHtml({ room: current.room, link: roomLink(current.code), copied: current.copied });
+
+  const roomBody = (current: RoomState | null): string => {
+    if (current?.status === 'notFound') return roomProblemPage(t.online.notFound, false);
+    if (current?.status === 'full') return roomProblemPage(t.online.full, false);
+    if (current?.status === 'failed') return roomProblemPage(t.online.failed, true);
+    const { room, draft } = current ?? {};
+    if (!current || !room) return `<p class="placeholder" role="status">${t.history.loading}</p>`;
+    const bar = roomBar({ ...current, room });
+    if (room.board) return roomBoardPage(bar, room.board);
+    if (!draft) return '';
+    return duelSetupPage({
+      solution: draft.solution,
+      selected: state.selectedGem,
+      issues: solutionIssues(draft.solution),
+      valid: isSubmittable(draft.solution) && !current.sending,
+      notice: draft.notice,
+      bar,
+    });
+  };
+
   const page = (body: string, before = '', wide = false): string => `${before}${headerHtml({
     version,
     view: state.view,
@@ -924,6 +976,16 @@ export function startApp(
         return;
       }
       // Pas de plateau en construction (adresse ouverte à froid) : on retombe sur l'accueil.
+      state.view = 'home';
+    }
+    if (state.view === 'rooms' || state.view === 'room') {
+      if (state.backend || accountsExpected) {
+        root.innerHTML = page(
+          state.view === 'room' ? roomBody(state.room) : roomsPage(state.rooms),
+        );
+        return;
+      }
+      // Site sans backend : pas de duel en ligne, on retombe sur l'accueil.
       state.view = 'home';
     }
     if ((state.view === 'history' || state.view === 'profile') && !state.backend) {
@@ -1084,6 +1146,8 @@ export function startApp(
     if (view === 'history') loadHistory();
     if (view === 'profile') loadProfile();
     if (view === 'home') loadPlayingList();
+    if (view === 'rooms') loadRooms();
+    if (view === 'room') openRoom();
     render();
     if (view !== 'game') window.scrollTo(0, 0);
   };
@@ -1820,9 +1884,180 @@ export function startApp(
     state.ai = createAiClient({ level: duel.level, seed: duel.seed, gems: duel.gems });
   };
 
+  // ---------- Duel en ligne : salles ----------
+
+  const roomCodeFromUrl = (): string | null => parseRoomCode(window.location.hash);
+
+  const roomLink = (code: string): string =>
+    `${window.location.origin}${window.location.pathname}${roomHash(code)}`;
+
+  /** Page des salles : celles que ce navigateur connaît déjà (aucun jeton n'est créé juste pour regarder). */
+  const loadRooms = (): void => {
+    const { backend } = state;
+    if (!backend || !state.authReady) return;
+    void (async () => {
+      try {
+        const rooms = (await backend.auth.player()) === null ? [] : await backend.rooms.mine();
+        state.rooms = { ...state.rooms, rooms, notice: '' };
+      } catch {
+        state.rooms = { ...state.rooms, notice: t.online.failed };
+      }
+      if (state.view === 'rooms') render();
+    })();
+  };
+
+  const createRoom = async (): Promise<void> => {
+    const { backend } = state;
+    if (!backend || !state.authReady || state.rooms.creating) return;
+    state.rooms = { ...state.rooms, creating: true, notice: '' };
+    render();
+    try {
+      await backend.auth.ensurePlayer();
+      const room = await backend.rooms.create(state.rooms.extensions);
+      state.rooms.creating = false;
+      // Le joueur a quitté la page pendant la création : la salle l'attend dans sa liste.
+      if (state.view === 'rooms') window.location.hash = roomHash(room.code);
+    } catch (error) {
+      const tooMany = error instanceof RoomError && error.kind === 'tooMany';
+      state.rooms = {
+        ...state.rooms,
+        creating: false,
+        notice: tooMany ? t.online.tooMany : t.online.failed,
+      };
+      if (state.view === 'rooms') render();
+    }
+  };
+
+  /** La salle de l'adresse : on la rejoint, ou on la retrouve. Un plateau commencé dans cette salle est gardé. */
+  const openRoom = (): void => {
+    const code = roomCodeFromUrl();
+    if (code === null) return;
+    const draft = state.room?.code === code ? state.room.draft : null;
+    const current: RoomState = {
+      code,
+      status: 'loading',
+      room: null,
+      draft,
+      sending: false,
+      copied: false,
+    };
+    state.room = current;
+    state.selectedGem = null;
+    const { backend } = state;
+    if (!backend || !state.authReady) return;
+    void (async () => {
+      try {
+        await backend.auth.ensurePlayer();
+        const room = await backend.rooms.join(code);
+        current.room = room;
+        current.draft ??= {
+          extensions: room.extensions,
+          solution: emptySolution(gemsFor(room.extensions)),
+          notice: '',
+        };
+        current.status = 'ready';
+      } catch (error) {
+        const kind = error instanceof RoomError ? error.kind : 'failed';
+        current.status = kind === 'notFound' ? 'notFound' : kind === 'conflict' ? 'full' : 'failed';
+      }
+      if (state.view === 'room' && state.room === current) render();
+    })();
+  };
+
+  /** Remplace seulement la barre de la salle : le plateau en construction (glisser en cours) n'est pas touché. */
+  const refreshRoomBar = (): void => {
+    const { room: current } = state;
+    const bar = root.querySelector('.room-bar');
+    if (state.view === 'room' && current?.room && bar) {
+      bar.outerHTML = roomBar({ ...current, room: current.room });
+    }
+  };
+
+  /** En attendant l'adversaire, l'état de la salle est relu régulièrement (temps réel : étape v3.4). */
+  const pollRoom = async (): Promise<void> => {
+    const { backend, room: current } = state;
+    if (!backend || state.view !== 'room' || document.visibilityState === 'hidden') return;
+    if (!current?.room || current.sending || current.room.opponentReady) return;
+    try {
+      const next = await backend.rooms.state(current.code);
+      // Une réponse partie avant l'envoi du plateau ne doit pas le faire disparaître.
+      if (state.room !== current || current.sending || !current.room) return;
+      const { opponentJoined, opponentReady } = next;
+      if (
+        opponentJoined === current.room.opponentJoined &&
+        opponentReady === current.room.opponentReady
+      ) {
+        return;
+      }
+      current.room = { ...current.room, opponentJoined, opponentReady };
+      refreshRoomBar();
+    } catch {
+      // Coupure passagère : la prochaine lecture réessaie.
+    }
+  };
+
+  const submitRoomBoard = async (): Promise<void> => {
+    const { backend, room: current } = state;
+    if (!backend || !current?.draft || current.sending) return;
+    if (!isSubmittable(current.draft.solution)) return;
+    const board = placedGems(current.draft.solution);
+    current.sending = true;
+    current.draft.notice = '';
+    state.selectedGem = null;
+    render();
+    try {
+      current.room = await backend.rooms.submitBoard(current.code, board);
+      current.sending = false;
+    } catch (error) {
+      current.sending = false;
+      if (error instanceof RoomError && error.kind === 'conflict') {
+        // Un autre onglet a déjà validé un plateau : c'est celui-là qui compte.
+        if (state.view === 'room' && state.room === current) openRoom();
+      } else {
+        current.draft.notice = t.online.sendFailed;
+      }
+    }
+    if (state.view === 'room') render();
+  };
+
+  const copyRoomLink = (): void => {
+    const { room: current } = state;
+    const input = root.querySelector<HTMLInputElement>('#room-link');
+    if (!current || !input) return;
+    try {
+      void navigator.clipboard.writeText(input.value).then(
+        () => {
+          current.copied = true;
+          refreshRoomBar();
+        },
+        () => input.select(),
+      );
+    } catch {
+      input.select();
+    }
+  };
+
+  /** Le compte vient d'être connu, ou a changé : la page des salles dépend de l'identité du joueur. */
+  const refreshOnline = (): void => {
+    if (state.view === 'rooms') {
+      state.rooms.rooms = [];
+      loadRooms();
+    }
+    if (state.view === 'room') openRoom();
+    if (state.view === 'rooms' || state.view === 'room') render();
+  };
+
+  /** Le plateau en construction sur la page affichée (duel contre l'IA ou salle en ligne), ou null. */
+  const draftInUse = (): BoardDraft | null => {
+    if (state.view === 'duel') return state.setup;
+    const { room: current } = state;
+    const editing = state.view === 'room' && current?.status === 'ready' && !current.room?.board;
+    return editing && current && !current.sending ? current.draft : null;
+  };
+
   /** « Au hasard » : un plateau valide tiré au hasard. */
   const randomBoard = (): void => {
-    const { setup } = state;
+    const setup = draftInUse();
     if (!setup) return;
     const gems = gemsFor(setup.extensions);
     setup.solution = solutionFromPlacements(
@@ -1836,16 +2071,19 @@ export function startApp(
 
   /** « Importer » : un code de partage décrit un plateau (et donc ses extensions). */
   const importBoard = (): void => {
-    const { setup } = state;
+    const setup = draftInUse();
     if (!setup) return;
     const text = root.querySelector<HTMLInputElement>('#import-code')?.value ?? '';
     const placements = decodeBoard(text);
-    if (placements === null) {
+    const extensions = extensionsOf((placements ?? []).map((placement) => placement.gem));
+    // En ligne, les extensions sont celles de la salle : un plateau d'autres gemmes n'y va pas.
+    const allowed =
+      state.view !== 'room' || extensionsCode(extensions) === extensionsCode(setup.extensions);
+    if (placements === null || !allowed) {
       setup.notice = t.duel.importFailed;
       return render();
     }
-    const gems = placements.map((placement) => placement.gem);
-    setup.extensions = extensionsOf(gems);
+    setup.extensions = extensions;
     setup.solution = solutionFromPlacements(placements, gemsFor(setup.extensions));
     setup.notice = '';
     state.selectedGem = null;
@@ -1853,7 +2091,7 @@ export function startApp(
   };
 
   const copyBoardCode = (): void => {
-    const { setup } = state;
+    const setup = draftInUse();
     const input = root.querySelector<HTMLInputElement>('#board-code');
     if (!setup || !input || !input.value) return;
     const done = (): void => {
@@ -1979,13 +2217,15 @@ export function startApp(
 
   /** Applique une modification de la solution : le tir simulé n'est plus à jour. */
   const editSolution = (next: Solution, gem: GemId | null = state.selectedGem): void => {
-    if (state.view === 'duel' && state.setup) {
+    const draft = draftInUse();
+    if (draft) {
       // Page du plateau : on construit le plateau du duel, pas la proposition de la partie.
-      state.setup.solution = next;
-      state.setup.notice = '';
+      draft.solution = next;
+      draft.notice = '';
       state.selectedGem = gem;
       return render();
     }
+    if (state.view === 'room') return;
     if (state.session?.finished) return;
     state.solution = next;
     // Une gemme posée doit se voir.
@@ -1996,11 +2236,11 @@ export function startApp(
   };
 
   /** La solution que les gemmes déplacent : le plateau en construction (page « Plateau »), sinon la proposition. */
-  const solutionInUse = (): Solution =>
-    state.view === 'duel' && state.setup ? state.setup.solution : state.solution;
+  const solutionInUse = (): Solution => draftInUse()?.solution ?? state.solution;
 
   /** Les gemmes ne bougent plus : la partie est finie (sauf sur la page « Plateau »). */
-  const gemsLocked = (): boolean => state.view !== 'duel' && state.session?.finished === true;
+  const gemsLocked = (): boolean =>
+    draftInUse() === null && (state.view === 'room' || state.session?.finished === true);
 
   const withSelectedGem = (change: (solution: Solution, gem: GemId) => Solution): void => {
     const gem = state.selectedGem;
@@ -2480,8 +2720,21 @@ export function startApp(
       case 'random-board':
         return randomBoard();
       case 'validate-board':
-        void beginDuel();
+        void (state.view === 'room' ? submitRoomBoard() : beginDuel());
         return;
+      case 'create-room':
+        void createRoom();
+        return;
+      case 'open-room': {
+        const code = target.closest<HTMLElement>('[data-code]')?.dataset['code'];
+        if (code) window.location.hash = roomHash(code);
+        return;
+      }
+      case 'retry-room':
+        openRoom();
+        return render();
+      case 'copy-room-link':
+        return copyRoomLink();
       case 'import-code':
         return importBoard();
       case 'copy-code':
@@ -2562,6 +2815,8 @@ export function startApp(
       return;
     }
     const target = event.target as HTMLInputElement;
+    if (target.id === 'room-ext-diamond') state.rooms.extensions.diamond = target.checked;
+    if (target.id === 'room-ext-black') state.rooms.extensions.blackBody = target.checked;
     const toggle = target.dataset['toggle'];
     if (toggle !== 'notes' && toggle !== 'gems') return;
     if (toggle === 'notes') state.showNotes = target.checked;
@@ -2695,9 +2950,10 @@ export function startApp(
   // Le temps écoulé n'est pas affiché pendant la partie (seulement à la fin), mais il est compté et
   // sauvegardé régulièrement, au cas où la page serait fermée sans prévenir.
   window.setInterval(persist, 15_000);
+  window.setInterval(() => void pollRoom(), ROOM_POLL_MS);
   window.addEventListener('hashchange', () => {
     const next = viewFromHash();
-    if (next === state.view) return;
+    if (next === state.view && (next !== 'room' || roomCodeFromUrl() === state.room?.code)) return;
     if (next === 'game' && !gameAvailable()) return navigate('home');
     if (next === 'duel' && !state.setup) return navigate('home');
     state.view = next;
@@ -2809,10 +3065,14 @@ export function startApp(
         }
         render();
       };
-      backend.auth.onChange(onAccount);
+      backend.auth.onChange((user) => {
+        onAccount(user);
+        if (state.authReady) refreshOnline();
+      });
       void backend.auth.ready().then((user) => {
         state.authReady = true;
         onAccount(user);
+        refreshOnline();
       });
       window.addEventListener('online', () => {
         void flushOutbox();

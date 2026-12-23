@@ -2306,3 +2306,21 @@ button.big {
   pointer-events: none;
   cursor: default;
 }
+
+/* Duel en ligne : la barre de la salle (lien, extensions, état de l'adversaire) et son plateau validé. */
+.room-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.room-link {
+  flex: 1 1 20rem;
+  max-width: 40rem;
+}
+
+.room-board {
+  max-width: min(100%, 34rem);
+}
