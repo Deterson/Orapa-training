@@ -216,6 +216,15 @@ export const fr = {
     theirLastTurn: "Dernier tour de l'adversaire",
     toPlay: (count: number) => `${count} à jouer`,
     theirBoard: 'Plateau adverse',
+    resign: 'Abandonner',
+    resignTitle: 'Abandonner ?',
+    ending: {
+      resigned: {
+        won: 'Gagné, votre adversaire a abandonné',
+        lost: 'Perdu, vous avez abandonné',
+      },
+      forfeit: { won: 'Gagné par forfait', lost: 'Perdu par forfait' },
+    },
     see: 'Voir',
     notFound: 'Salle introuvable',
     full: 'Salle complète',

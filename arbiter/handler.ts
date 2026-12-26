@@ -6,11 +6,13 @@
  *   { action: 'state', code }                       la partie, telle que ce joueur la voit
  *   { action: 'board', code, board }                valide son plateau
  *   { action: 'play', code, n, move }               joue le coup numéro `n` (voir `Move`)
+ *   { action: 'resign', code }                      abandonne
  * Réponse : { game: OnlineView | null } (null tant que les deux plateaux ne sont pas là), ou { error }.
  */
 import type { Extensions, Placement } from '../src/game/gems';
 import {
   type Answer,
+  type EarlyEnd,
   type Move,
   MoveError,
   type OnlineView,
@@ -33,9 +35,14 @@ export interface StoredRoom {
   /** Qui joue en premier ; null tant que la partie n'a pas commencé. */
   first: Seat | null;
   moves: PlayedMove[];
+  /** Abandon ou forfait ; null sinon. */
+  end: EarlyEnd | null;
 }
 
-/** `notFound` : salle inconnue de ce joueur ; `conflict` : plateau déjà validé, ou place du coup déjà prise. */
+/**
+ * `notFound` : salle inconnue de ce joueur ; `conflict` : plateau déjà validé, place du coup déjà prise, ou
+ * abandon d'une partie qui n'a pas commencé.
+ */
 export class StoreError extends Error {
   readonly kind: 'notFound' | 'conflict';
   constructor(kind: 'notFound' | 'conflict') {
@@ -53,6 +60,8 @@ export interface ArbiterStore {
     code: string,
     entry: { n: number; move: Move; answer: Answer; result: Seat | 'draw' | null },
   ): Promise<void>;
+  /** Abandonne ; sans effet sur une partie déjà finie. */
+  resign(player: string, code: string): Promise<StoredRoom>;
 }
 
 export interface ArbiterDeps {
@@ -78,7 +87,7 @@ const refuse = (status: number, error: string): Response => reply(status, { erro
 
 /** La partie de cette salle, ou null tant qu'elle n'a pas commencé. */
 function duelOf(code: string, room: StoredRoom): OnlineDuel | null {
-  const { boards, extensions, first, moves } = room;
+  const { boards, extensions, first, moves, end } = room;
   if (first === null || boards.host === null || boards.guest === null) return null;
   return OnlineDuel.replay({
     code,
@@ -86,6 +95,7 @@ function duelOf(code: string, room: StoredRoom): OnlineDuel | null {
     first,
     boards: { host: boards.host, guest: boards.guest },
     moves,
+    end,
   });
 }
 
@@ -160,6 +170,9 @@ async function answerTo(request: Request, { store, playerOf }: ArbiterDeps): Pro
     const move = parseMove(body['move']);
     if (move === null || !isInt(n) || n < 1) return refuse(400, 'invalid');
     return await play(store, player, code, n, move);
+  }
+  if (action === 'resign') {
+    return reply(200, { game: viewOf(code, await store.resign(player, code)) });
   }
   return refuse(400, 'invalid');
 }

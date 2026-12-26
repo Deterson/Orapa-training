@@ -129,7 +129,7 @@ export function rulesPage(): string {
       </ul>
 
       <h2>Duel en ligne</h2>
-      <p>Mêmes règles, contre un autre joueur invité par un lien. Chacun joue quand il veut.</p>
+      <p>Mêmes règles, contre un autre joueur invité par un lien. Chacun joue quand il veut, mais une semaine sans jouer à son tour = défaite.</p>
 
       <h2>Daltonisme</h2>
       <p>L'œil de la barre du haut change la palette et ajoute des motifs et des lettres. Les règles ne changent pas.</p>

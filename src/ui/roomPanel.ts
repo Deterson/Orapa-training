@@ -80,6 +80,19 @@ export function gameText(game: Pick<OnlineView, 'status' | 'myTurn' | 'lastTurn'
   return game.lastTurn ? t.online.theirLastTurn : t.online.theirTurn;
 }
 
+/** Titre d'une fin sans proposition (abandon, forfait) ; null si la partie s'est finie sur une proposition. */
+export function endingText({
+  status,
+  ending,
+}: Pick<OnlineView, 'status' | 'ending'>): string | null {
+  return ending && (status === 'won' || status === 'lost') ? t.online.ending[ending][status] : null;
+}
+
+/** Fenêtre de confirmation de l'abandon. */
+export function resignModal(): string {
+  return `<div class="modal-backdrop" data-modal-backdrop><div class="modal" role="alertdialog" aria-modal="true" aria-label="${t.online.resignTitle}"><p class="modal-title">${t.online.resignTitle}</p><div class="actions"><button type="button" class="danger" data-action="modal-confirm">${t.online.resign}</button><button type="button" class="ghost" data-action="modal-cancel">${t.modal.cancel}</button></div></div></div>`;
+}
+
 /** L'adversaire : absent, ou son avancée avec un point plein (connecté) ou creux (déconnecté). */
 function opponentChip({ room, game, opponentOnline }: RoomSnapshot): string {
   if (!room.opponentJoined) return `<span class="turn-chip">${t.online.absent}</span>`;

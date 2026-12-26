@@ -1794,7 +1794,8 @@ button.danger {
   color: var(--bad);
 }
 
-.confirm button.danger {
+.confirm button.danger,
+.modal button.danger {
   background: var(--danger-solid);
   color: #fff;
 }
@@ -1865,6 +1866,15 @@ button.danger {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+}
+
+/* « Abandonner » (duel en ligne) : à la taille des pastilles, sauf au doigt. */
+@media (pointer: fine) {
+  .gamebar [data-action='ask-resign'] {
+    min-height: 0;
+    padding: 4px 10px;
+    font-size: 0.9rem;
+  }
 }
 
 /* Le plein écran n'a de sens que sur écran tactile (téléphone, tablette). */

@@ -24,12 +24,22 @@ export interface PlayedMove {
   move: Move;
 }
 
+/** Fin sans proposition : abandon, ou une semaine sans jouer alors que c'était son tour. */
+export type Ending = 'resigned' | 'forfeit';
+
+export interface EarlyEnd {
+  reason: Ending;
+  winner: Seat;
+}
+
 export interface OnlineGame {
   code: string;
   extensions: Extensions;
   first: Seat;
   boards: Record<Seat, readonly Placement[]>;
   moves: readonly PlayedMove[];
+  /** Null tant que la partie continue, ou si elle s'est finie sur une proposition. */
+  end: EarlyEnd | null;
 }
 
 /** Réponse à un coup, telle qu'elle est notée en base. */
@@ -52,6 +62,8 @@ export interface OnlineView {
   /** L'un des deux a trouvé : celui dont c'est le tour ne peut plus que proposer. */
   lastTurn: boolean;
   status: DuelStatus;
+  /** Raison d'une fin sans proposition ; null sinon. */
+  ending: Ending | null;
   board: readonly Placement[];
   /** Ses questions et leurs réponses. */
   mine: Questions;
@@ -128,7 +140,7 @@ export class OnlineDuel {
 
   static replay(game: OnlineGame): OnlineDuel {
     const duel = new OnlineDuel(game);
-    for (const { seat, move } of game.moves) duel.play(seat, move);
+    for (const { seat, move } of game.moves) duel.#play(seat, move);
     return duel;
   }
 
@@ -136,8 +148,13 @@ export class OnlineDuel {
     return this.#moves;
   }
 
+  get over(): boolean {
+    return this.#game.end !== null || this.#duel.over;
+  }
+
   /** Vainqueur, une fois la partie finie. */
   get result(): Seat | 'draw' | null {
+    if (this.#game.end) return this.#game.end.winner;
     const { status } = this.#duel;
     if (status === 'playing') return null;
     if (status === 'draw') return 'draw';
@@ -149,6 +166,11 @@ export class OnlineDuel {
    * et sa réponse est déjà connue du joueur.
    */
   play(seat: Seat, move: Move): Answer | null {
+    if (this.over) throw new MoveError('over');
+    return this.#play(seat, move);
+  }
+
+  #play(seat: Seat, move: Move): Answer | null {
     const duel = this.#duel;
     const camp = CAMP[seat];
     if (duel.over) throw new MoveError('over');
@@ -186,11 +208,11 @@ export class OnlineDuel {
       const { shots, probes } = duel.knowledge(CAMP[side]);
       return { shots, probes };
     };
-    const { result } = this;
+    const { result, over } = this;
     return {
       moves: this.#moves.length,
       first: this.#game.first === seat,
-      myTurn: !duel.over && duel.turn === CAMP[seat],
+      myTurn: !over && duel.turn === CAMP[seat],
       lastTurn: duel.lastTurnOf !== null,
       status:
         result === null || result === 'draw'
@@ -198,13 +220,12 @@ export class OnlineDuel {
           : result === seat
             ? 'won'
             : 'lost',
+      ending: this.#game.end?.reason ?? null,
       board: this.#game.boards[seat],
       mine: questions(seat),
       theirs: questions(opponent),
       guess: this.#guessOf(seat),
-      reveal: duel.over
-        ? { board: this.#game.boards[opponent], guess: this.#guessOf(opponent) }
-        : null,
+      reveal: over ? { board: this.#game.boards[opponent], guess: this.#guessOf(opponent) } : null,
     };
   }
 }
@@ -253,14 +274,16 @@ function parseQuestions(value: unknown): Questions | null {
 /** Lit la réponse de l'arbitre, côté site ; null si elle est illisible. */
 export function parseOnlineView(value: unknown): OnlineView | null {
   if (!isRecord(value)) return null;
-  const { moves, first, myTurn, lastTurn, guess, reveal } = value;
+  const { moves, first, myTurn, lastTurn, ending, guess, reveal } = value;
   const status = (['playing', 'won', 'lost', 'draw'] as const).find((s) => s === value['status']);
   const board = parseBoard(value['board']);
   const mine = parseQuestions(value['mine']);
   const theirs = parseQuestions(value['theirs']);
   if (!isInt(moves) || typeof first !== 'boolean' || typeof myTurn !== 'boolean') return null;
   if (typeof lastTurn !== 'boolean' || !status || !board || !mine || !theirs) return null;
-  const view = { moves, first, myTurn, lastTurn, status, board, mine, theirs };
+  if (ending !== null && ending !== 'resigned' && ending !== 'forfeit') return null;
+  const played = { moves, first, myTurn, lastTurn, status, board, mine, theirs };
+  const view = { ...played, ending: ending as Ending | null };
 
   const ownGuess = guess === null ? null : parseBoard(guess);
   if (guess !== null && ownGuess === null) return null;

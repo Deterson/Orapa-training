@@ -2,9 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { generateMine } from '../src/game/generate';
 import { BASE_GEM_IDS } from '../src/game/gems';
 import { emptyNotes } from '../src/game/notes';
-import { type Move, OnlineDuel, type Seat } from '../src/game/onlineDuel';
+import {
+  type EarlyEnd,
+  type Move,
+  OnlineDuel,
+  type Seat,
+  parseOnlineView,
+} from '../src/game/onlineDuel';
 import { RemoteDuel } from '../src/game/remoteDuel';
 import { emptySolution, solutionFromPlacements } from '../src/game/solution';
+import { endingText } from '../src/ui/roomPanel';
 import { createRoomDrafts } from '../src/ui/storage';
 
 const boards = {
@@ -12,13 +19,14 @@ const boards = {
   guest: generateMine('distant-invite').placements,
 };
 
-const start = () =>
+const start = (end: EarlyEnd | null = null) =>
   OnlineDuel.replay({
     code: '0123456789',
     extensions: { diamond: false, blackBody: false },
     first: 'host',
     boards,
     moves: [],
+    end,
   });
 
 const see = (duel: OnlineDuel, seat: Seat) => new RemoteDuel('0123456789', duel.view(seat));
@@ -66,6 +74,32 @@ describe('duel en ligne vu du navigateur', () => {
   });
 });
 
+describe('fin sans proposition', () => {
+  it('se lit de part et d’autre, avec son propre titre', () => {
+    const duel = start({ reason: 'resigned', winner: 'guest' });
+    const [host, guest] = [see(duel, 'host'), see(duel, 'guest')];
+    expect([host.over, host.status, host.turn]).toEqual([true, 'lost', 'ai']);
+    expect(host.playerSession.finished).toBe(true);
+    expect(host.reveal()).toEqual({
+      player: boards.host,
+      ai: boards.guest,
+      guesses: { player: null, ai: null },
+    });
+    expect(endingText(host.view)).toBe('Perdu, vous avez abandonné');
+    expect(endingText(guest.view)).toBe('Gagné, votre adversaire a abandonné');
+    const forfeit = start({ reason: 'forfeit', winner: 'guest' });
+    expect(endingText(forfeit.view('guest'))).toBe('Gagné par forfait');
+    expect(endingText(start().view('guest'))).toBeNull();
+  });
+
+  it('revient intacte du réseau, et une raison inconnue est refusée', () => {
+    const view = start({ reason: 'forfeit', winner: 'host' }).view('host');
+    const sent = JSON.parse(JSON.stringify(view)) as Record<string, unknown>;
+    expect(parseOnlineView(sent)).toEqual(view);
+    expect(parseOnlineView({ ...sent, ending: 'panne' })).toBeNull();
+  });
+});
+
 describe('brouillons des salles', () => {
   const memory = () => {
     const data = new Map<string, string>();
@@ -91,6 +125,20 @@ describe('brouillons des salles', () => {
     // Le plateau du joueur ne doit pas réapparaître comme sa proposition.
     expect(again.load('a', 'play', BASE_GEM_IDS)).toBeNull();
     expect(again.load('c', 'play', BASE_GEM_IDS)).toBeNull();
+  });
+
+  it('un onglet au repos n’efface pas ce qu’un autre a posé', () => {
+    const storage = memory();
+    const [one, two] = [createRoomDrafts(storage), createRoomDrafts(storage)];
+    one.save('a', 'play', draft('host'));
+    const seen = two.load('a', 'play', BASE_GEM_IDS);
+    one.save('a', 'play', draft('guest'));
+    // Sauvegarde automatique du second onglet, où rien n'a bougé.
+    two.save('a', 'play', seen!);
+    expect(one.load('a', 'play', BASE_GEM_IDS)).toEqual(draft('guest'));
+    // Dès qu'il y change quelque chose, c'est le dernier geste qui compte.
+    two.save('a', 'play', { solution: emptySolution(), notes: emptyNotes() });
+    expect(one.load('a', 'play', BASE_GEM_IDS)?.solution).toEqual(emptySolution());
   });
 
   it('oublie les plus anciennes, et ignore un contenu illisible', () => {

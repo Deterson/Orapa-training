@@ -43,10 +43,13 @@ function follow(room: Room, visible = () => true) {
   const play = vi.fn<(code: string, n: number, move: Move) => Promise<OnlineView>>(() =>
     Promise.reject(new Error('réseau')),
   );
+  const resign = vi.fn<(code: string) => Promise<OnlineView>>(() =>
+    Promise.reject(new Error('réseau')),
+  );
   const submitBoard = vi.fn<(code: string) => Promise<Room>>(() => Promise.resolve(room));
   const seen: RoomSnapshot[] = [];
   const sync = createRoomSync({
-    rooms: { state, game, submitBoard, play },
+    rooms: { state, game, submitBoard, play, resign },
     live: {
       watch: (_code, _seat, given) => {
         handlers = given;
@@ -57,7 +60,17 @@ function follow(room: Room, visible = () => true) {
     onChange: (snapshot) => seen.push(snapshot),
     visible,
   });
-  return { sync, state, game, submitBoard, play, seen, stopped, live: handlers! as LiveHandlers };
+  return {
+    sync,
+    state,
+    game,
+    submitBoard,
+    play,
+    resign,
+    seen,
+    stopped,
+    live: handlers! as LiveHandlers,
+  };
 }
 
 /** Les vues d'une partie après 0, 1, 2… coups, pour l'hôte. */
@@ -68,6 +81,7 @@ function views(...moves: Move[]): OnlineView[] {
     first: 'host',
     boards,
     moves: [],
+    end: null,
   });
   const list = [duel.view('host')];
   moves.forEach((move, index) => {
@@ -199,6 +213,37 @@ describe('synchronisation d’une salle', () => {
     sync.stop();
   });
 
+  it('un abandon finit la partie, et une réponse en retard ne la rouvre pas', async () => {
+    const [start] = views() as [OnlineView];
+    const end: OnlineView = { ...start, status: 'lost', ending: 'resigned', myTurn: false };
+    const { sync, live, game, resign } = follow(baseRoom('host'));
+    game.mockResolvedValue(start);
+    await sync.refresh();
+    await expect(sync.resign()).rejects.toThrow('réseau');
+    expect(sync.current.game?.status).toBe('playing');
+    // Une lecture partie avant l'abandon répond après lui.
+    let late: (view: OnlineView) => void = () => undefined;
+    game.mockImplementationOnce(() => new Promise((resolve) => (late = resolve)));
+    live.changed();
+    resign.mockResolvedValue(end);
+    await sync.resign();
+    late(start);
+    await flush();
+    expect(sync.current.game).toEqual(end);
+    sync.stop();
+  });
+
+  it('un abandon passé dont la réponse s’est perdue n’est pas une erreur', async () => {
+    const [start] = views() as [OnlineView];
+    const { sync, game } = follow(baseRoom('host'));
+    game.mockResolvedValue(start);
+    await sync.refresh();
+    game.mockResolvedValue({ ...start, status: 'lost', ending: 'resigned', myTurn: false });
+    await sync.resign();
+    expect(sync.current.game?.status).toBe('lost');
+    sync.stop();
+  });
+
   it('suit la présence de l’adversaire, inconnue sans canal', () => {
     const { sync, live } = follow(baseRoom('host'));
     live.connected(true);
@@ -238,6 +283,7 @@ describe('synchronisation d’une salle', () => {
         first: 'host',
         boards,
         moves,
+        end: null,
       });
     const open = (seat: Seat) =>
       createRoomSync({
@@ -251,6 +297,7 @@ describe('synchronisation d’une salle', () => {
           },
           submitBoard: () => Promise.resolve(baseRoom(seat)),
           play: () => Promise.reject(new Error('non joué ici')),
+          resign: () => Promise.reject(new Error('non joué ici')),
         },
         live: {
           watch: (_code, _seat, handlers) => {

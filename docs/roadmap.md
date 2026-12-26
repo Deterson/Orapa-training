@@ -29,7 +29,7 @@ génération, de l'interface et de la soumission sont dans [`../CLAUDE.md`](../C
 
 - **Restes des versions livrées** : essayer le site sur un vrai téléphone, confirmer les dimensions des gemmes sur les pièces, revoir une partie terminée case par case (non fait en v1.4).
 - **Réglages de la v3** : régler les niveaux de l'IA sur de vraies parties, valider le mode daltonien avec des joueurs concernés.
-- **v4** (étapes v3.1 à v3.7) : duel en direct contre un autre joueur ; v3.1 à v3.5 faites : une partie se joue du début à la fin. Pour l'essayer en vrai : appliquer les migrations, publier l'arbitre et activer la connexion anonyme dans Supabase ([`backend.md`](backend.md)).
+- **v4** (étapes v3.1 à v3.7) : duel en direct contre un autre joueur ; v3.1 à v3.6 faites : une partie se joue du début à la fin. Pour l'essayer en vrai : appliquer les migrations, publier l'arbitre et activer la connexion anonyme dans Supabase ([`backend.md`](backend.md)).
 - Les décisions en attente sont dans « Questions ouvertes », en bas de page.
 
 ---
@@ -260,12 +260,10 @@ seule. Essayé avec deux navigateurs sur une imitation locale de Supabase, pas e
 adversaire. Essayé avec deux navigateurs, en format ordinateur et téléphone, sur une imitation locale de Supabase ; reste
 une partie entre deux personnes sur le vrai.
 
-### v3.6 Coupures et abandon (M)
+### v3.6 Coupures et abandon (M) : fait
 
-- On retrouve sa partie après un rechargement ou une perte de connexion.
-- On peut abandonner. On gagne par forfait si l'autre n'a pas joué depuis une semaine.
-- La même partie ouverte dans deux onglets ne pose pas de problème.
-- **Fini quand :** aucune coupure ne fait perdre la partie.
+On peut abandonner, une semaine sans jouer à son tour fait perdre par forfait, et une partie se retrouve après une coupure,
+un rechargement ou dans deux onglets à la fois (gemmes et notes comprises).
 
 ### v3.7 Sécurité et mise en ligne (M)
 
@@ -344,6 +342,7 @@ Une ligne par version, dans l'ordre.
 - **v3.0.7** : arbitre du duel en ligne (étape v3.3) : une partie complète se joue par des appels au serveur ; les plateaux validés passent par lui.
 - **v3.0.8** : temps réel du duel en ligne (étape v3.4) : les coups et la présence de l'adversaire s'affichent aussitôt.
 - **v3.0.9** : interface du duel en ligne (étape v3.5) : on joue une partie entière contre un autre joueur, depuis l'accueil.
+- **v3.0.10** : abandon et forfait après une semaine dans le duel en ligne (étape v3.6) ; deux onglets d'une même partie restent d'accord.
 
 ## Questions ouvertes
 

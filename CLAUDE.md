@@ -276,9 +276,12 @@ Règles : [`docs/regles.md`](docs/regles.md) (« Duel en ligne ») ; serveur : [
   partager, puis la page Plateau) → la partie commence, à la même adresse, quand les deux plateaux sont validés.
 - **Vue de jeu et résultat** : ceux du duel contre l'IA. `RemoteDuel` prend la place de `Duel` : une image en lecture seule de la
   vue envoyée par l'arbitre, l'adversaire étant le camp `ai`. Un coup part à l'arbitre (`roomSync.play`) et ne s'affiche
-  qu'avec sa réponse. La barre montre l'adversaire (point vert : connecté) et le tour ; en plein écran, le tour seul.
+  qu'avec sa réponse. La barre montre l'adversaire (point vert : connecté), le tour et « Abandonner » (avec confirmation) ; en plein écran, le tour seul.
+- **Fins sans proposition** : abandon, ou forfait après une semaine sans jouer à son tour (prononcé par la base) ; le titre
+  du résultat le dit (`endingText`).
 - **La partie locale** (entraînement ou duel contre l'IA) est mise de côté pendant un duel en ligne et retrouvée en le quittant.
-  Les gemmes et les notes du joueur restent dans le navigateur, une entrée par salle (`orapa-training:rooms`).
+  Les gemmes et les notes du joueur restent dans le navigateur, une entrée par salle (`orapa-training:rooms`), partagée
+  entre les onglets.
 - Les duels en ligne n'entrent pas dans l'historique du compte (après la v4).
 
 ## Soumission et correction
@@ -466,7 +469,7 @@ v3.1 à v3.7 la **v4**.
 - v3.1 Décisions d'architecture (**fait** : Edge Functions et Realtime de Supabase, jeton anonyme sans compte
   obligatoire, IA toujours calculée dans le navigateur). v3.2 Joueurs et salles (**fait**). v3.3 Arbitre (**fait** : `arbiter/`,
   réutilise `src/game/` ; à publier par `npm run arbiter:deploy`). v3.4 Temps réel (**fait** : signal sans contenu, le site
-  relit ensuite l'arbitre). v3.5 Interface (**fait**). v3.6 Coupures et abandon. v3.7 Sécurité et mise en ligne.
+  relit ensuite l'arbitre). v3.5 Interface (**fait**). v3.6 Coupures et abandon (**fait**). v3.7 Sécurité et mise en ligne.
 
 ## Questions ouvertes
 

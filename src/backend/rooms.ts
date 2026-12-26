@@ -52,6 +52,8 @@ export interface RoomsService {
   game(code: string): Promise<OnlineView | null>;
   /** Joue le coup numéro `n`. Renvoyer le même coup est sans effet. */
   play(code: string, n: number, move: Move): Promise<OnlineView>;
+  /** Abandonne la partie : l'adversaire gagne. Sans effet si elle est déjà finie. */
+  resign(code: string): Promise<OnlineView>;
   /** Ses salles : les parties en cours d'abord, puis les plus récemment jouées. */
   mine(): Promise<Room[]>;
 }
@@ -176,6 +178,7 @@ export function createRoomsService(client: RoomsClientLike): RoomsService {
       return data === null ? null : gameFrom(data);
     },
     play: async (code, n, move) => gameFrom(await arbiter({ action: 'play', code, n, move })),
+    resign: async (code) => gameFrom(await arbiter({ action: 'resign', code })),
     mine: async () => {
       const data = await call('my_rooms');
       const rows = Array.isArray(data) ? (data as unknown[]) : [];

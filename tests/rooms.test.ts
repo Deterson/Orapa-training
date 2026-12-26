@@ -131,6 +131,7 @@ describe('salles : service', () => {
         { seat: 'host', move: { kind: 'fire', target: 'A' } },
         { seat: 'guest', move: { kind: 'probe', target: 'E4' } },
       ],
+      end: null,
     });
     const read = (game: unknown) =>
       fakeClient(

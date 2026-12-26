@@ -22,11 +22,13 @@ export interface RoomSync {
   submitBoard(board: readonly Placement[]): Promise<void>;
   /** Joue le coup suivant. Échoue seulement si l'arbitre ne l'a pas reçu. */
   play(move: Move): Promise<void>;
+  /** Abandonne. Échoue seulement si l'arbitre ne l'a pas reçu. */
+  resign(): Promise<void>;
   stop(): void;
 }
 
 export interface RoomSyncOptions {
-  rooms: Pick<RoomsService, 'state' | 'game' | 'submitBoard' | 'play'>;
+  rooms: Pick<RoomsService, 'state' | 'game' | 'submitBoard' | 'play' | 'resign'>;
   live: LiveService;
   room: Room;
   onChange(snapshot: RoomSnapshot): void;
@@ -73,7 +75,10 @@ export function createRoomSync({
   const over = (): boolean => current.game !== null && current.game.status !== 'playing';
 
   const accept = (game: OnlineView | null): void => {
-    if (game && game.moves >= (current.game?.moves ?? 0)) update({ ...current, game });
+    if (!game || game.moves < (current.game?.moves ?? 0)) return;
+    // Un abandon finit la partie sans ajouter de coup : une réponse partie juste avant ne la rouvre pas.
+    if (over() && game.status === 'playing') return;
+    update({ ...current, game });
   };
 
   const read = async (): Promise<void> => {
@@ -144,6 +149,14 @@ export function createRoomSync({
         // La réponse a pu se perdre alors que le coup est passé, ou un autre onglet a joué : on relit.
         await refresh();
         if (current.game === null || current.game.moves <= game.moves) throw error;
+      }
+    },
+    async resign() {
+      try {
+        accept(await rooms.resign(room.code));
+      } catch (error) {
+        await refresh();
+        if (!over()) throw error;
       }
     },
     stop() {

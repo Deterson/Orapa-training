@@ -18,8 +18,8 @@ declare room uuid;
 begin
   insert into public.rooms (code, host, guest, created_at)
   values (p_code, pg_temp.id('a'), pg_temp.id('b'), now() - p_age) returning id into room;
-  insert into public.room_games (room_id, first, result, started_at, ended_at)
-  values (room, 'host', p_result, now() - p_age, case when p_result is not null then now() end);
+  insert into public.room_games (room_id, first, result, started_at, active_at, ended_at)
+  values (room, 'host', p_result, now() - p_age, now() - p_age, case when p_result is not null then now() end);
   insert into public.room_moves (room_id, n, seat, kind, target, answer, created_at)
   select room, n, case when n % 2 = 1 then 'host' else 'guest' end, 'fire', 'A', '{}', now() - p_age
   from generate_series(1, p_moves) n;

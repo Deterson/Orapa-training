@@ -4,7 +4,7 @@
  */
 import { extensionsFromCode } from '../src/game/record';
 import type { Placement } from '../src/game/gems';
-import { type Seat, parseBoard, parseMove } from '../src/game/onlineDuel';
+import { type EarlyEnd, type Seat, parseBoard, parseMove } from '../src/game/onlineDuel';
 import { isRecord } from '../src/game/save';
 import { type ArbiterDeps, type ArbiterStore, StoreError, type StoredRoom } from './handler';
 
@@ -23,6 +23,15 @@ function boardOf(value: unknown): Placement[] | null {
   return board;
 }
 
+function endOf(value: unknown): EarlyEnd | null {
+  if (value === null) return null;
+  if (isRecord(value) && isSeat(value['winner'])) {
+    const { reason, winner } = value;
+    if (reason === 'resigned' || reason === 'forfeit') return { reason, winner };
+  }
+  throw new Error('Fin de partie illisible en base');
+}
+
 export function parseStoredRoom(value: unknown): StoredRoom {
   if (!isRecord(value) || !isRecord(value['boards']) || !Array.isArray(value['moves'])) {
     throw new Error('Salle illisible en base');
@@ -36,6 +45,7 @@ export function parseStoredRoom(value: unknown): StoredRoom {
     seat,
     boards: { host: boardOf(boards['host']), guest: boardOf(boards['guest']) },
     first,
+    end: endOf(value['end']),
     moves: value['moves'].map((entry: unknown) => {
       const move = parseMove(entry);
       if (!isRecord(entry) || !isSeat(entry['seat']) || move === null) {
@@ -91,6 +101,8 @@ export function connectSupabase({
         p_result: result,
       });
     },
+    resign: async (player, code) =>
+      parseStoredRoom(await rpc('arbiter_resign', { p_player: player, p_code: code })),
   };
 
   return {

@@ -5,7 +5,7 @@ import { ENTRY_POINTS } from '../src/game/board';
 import type { Placement } from '../src/game/gems';
 import { generateMine } from '../src/game/generate';
 import { shoot } from '../src/game/laser';
-import type { OnlineView, PlayedMove, Seat } from '../src/game/onlineDuel';
+import type { EarlyEnd, OnlineView, PlayedMove, Seat } from '../src/game/onlineDuel';
 
 const CODE = '0123456789';
 const boards = {
@@ -19,6 +19,7 @@ function setup(first: Seat = 'host') {
   const moves: PlayedMove[] = [];
   const answers: unknown[] = [];
   let result: string | null = null;
+  let end: EarlyEnd | null = null;
   const started = () => saved.host !== null && saved.guest !== null;
 
   const room = (player: string, code: string): Promise<StoredRoom> => {
@@ -31,6 +32,7 @@ function setup(first: Seat = 'host') {
       boards: { ...saved },
       first: started() ? first : null,
       moves: [...moves],
+      end,
     });
   };
   const store: ArbiterStore = {
@@ -52,6 +54,15 @@ function setup(first: Seat = 'host') {
       result = entry.result;
       return Promise.resolve();
     },
+    resign: async (player, code) => {
+      await room(player, code);
+      if (!started()) throw new StoreError('conflict');
+      if (result === null) {
+        end = { reason: 'resigned', winner: player === 'host' ? 'guest' : 'host' };
+        result = end.winner;
+      }
+      return room(player, code);
+    },
   };
   const arbiter = createArbiter({
     store,
@@ -72,11 +83,18 @@ function setup(first: Seat = 'host') {
   };
   const play = (who: string, n: number, move: unknown) =>
     send(who, { action: 'play', code: CODE, n, move });
+  const resign = (who: string) => send(who, { action: 'resign', code: CODE });
+  /** Le forfait est prononcé par la base : l'arbitre le lit. */
+  const forfeit = (winner: Seat) => {
+    end = { reason: 'forfeit', winner };
+    result = winner;
+  };
   const ready = async () => {
     await send('host', { action: 'board', code: CODE, board: boards.host });
     await send('guest', { action: 'board', code: CODE, board: boards.guest });
   };
-  return { arbiter, store, send, play, ready, moves, answers, result: () => result };
+  const outcome = () => result;
+  return { arbiter, store, send, play, resign, forfeit, ready, moves, answers, result: outcome };
 }
 
 /** Une proposition jouable mais fausse. */
@@ -253,6 +271,55 @@ describe('arbitre : partie', () => {
   });
 });
 
+describe('arbitre : fin sans proposition', () => {
+  it('un abandon, même hors de son tour, fait gagner l’autre et révèle les plateaux', async () => {
+    const { send, play, resign, ready, moves, result } = setup('host');
+    expect(await resign('host')).toMatchObject({ status: 409, error: 'conflict' });
+    await ready();
+    await play('host', 1, fire('A'));
+    const lost = await resign('host');
+    expect(lost.game).toMatchObject({
+      status: 'lost',
+      ending: 'resigned',
+      myTurn: false,
+      moves: 1,
+      reveal: { board: boards.guest, guess: null },
+    });
+    const won = await send('guest', { action: 'state', code: CODE });
+    expect(won.game).toMatchObject({ status: 'won', ending: 'resigned', myTurn: false });
+    // Plus aucun coup, même gratuit, et le perdant reste le même si l'autre abandonne ensuite.
+    expect(await play('guest', 2, fire('B'))).toMatchObject({ status: 409, error: 'over' });
+    expect(await play('host', 2, fire('A'))).toMatchObject({ status: 409, error: 'over' });
+    expect((await resign('guest')).game?.status).toBe('won');
+    expect(moves).toHaveLength(1);
+    expect(result()).toBe('guest');
+  });
+
+  it('abandonner une partie déjà finie ne change pas son issue', async () => {
+    const { play, resign, ready } = setup('host');
+    await ready();
+    await play('host', 1, propose(wrong));
+    expect((await resign('guest')).game).toMatchObject({ status: 'won', ending: null });
+  });
+
+  it('un forfait se lit comme une fin, dernier tour compris', async () => {
+    const { send, play, forfeit, ready } = setup('host');
+    await ready();
+    await play('host', 1, propose(boards.guest));
+    forfeit('host');
+    const lost = await send('guest', { action: 'state', code: CODE });
+    expect(lost.game).toMatchObject({ status: 'lost', ending: 'forfeit', myTurn: false });
+    expect(lost.game?.reveal?.guess).toEqual(boards.guest);
+  });
+
+  it('un étranger ne fait abandonner personne', async () => {
+    const { resign, ready, result } = setup();
+    await ready();
+    expect((await resign('curieux')).status).toBe(404);
+    expect(result()).toBeNull();
+  });
+});
+
 describe('arbitre : demandes', () => {
   it('demande un jeton valable', async () => {
     const { arbiter, send } = setup();
@@ -306,6 +373,7 @@ describe('arbitre : Supabase', () => {
     seat: 'host',
     boards: { host: boards.host, guest: null },
     first: null,
+    end: null,
     moves: [{ seat: 'guest', kind: 'fire', target: 'A', guess: null }],
   };
 
@@ -315,7 +383,16 @@ describe('arbitre : Supabase', () => {
       boards: { host: boards.host, guest: null },
       moves: [{ seat: 'guest', move: { kind: 'fire', target: 'A' } }],
     });
-    for (const bad of [null, { ...stored, seat: 'x' }, { ...stored, moves: [{ seat: 'host' }] }]) {
+    const end = { reason: 'forfeit', winner: 'guest' };
+    expect(parseStoredRoom({ ...stored, end }).end).toEqual(end);
+    for (const bad of [
+      null,
+      { ...stored, seat: 'x' },
+      { ...stored, moves: [{ seat: 'host' }] },
+      { ...stored, end: undefined },
+      { ...stored, end: { reason: 'forfeit', winner: 'draw' } },
+      { ...stored, end: { reason: 'x', winner: 'host' } },
+    ]) {
       expect(() => parseStoredRoom(bad)).toThrow();
     }
   });

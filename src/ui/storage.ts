@@ -95,6 +95,7 @@ export interface RoomDraft {
 
 export interface RoomDrafts {
   load(code: string, stage: DraftStage, gems: readonly GemId[]): RoomDraft | null;
+  /** N'écrit que si ce brouillon a changé ici : un onglet au repos n'efface pas le travail d'un autre. */
   save(code: string, stage: DraftStage, draft: RoomDraft): void;
 }
 
@@ -105,21 +106,29 @@ export function createRoomDrafts(
   const store = createStore(ROOM_DRAFTS_KEY, (raw) => (isRecord(raw) ? raw : null), backend);
   const savedAt = (entry: unknown): number =>
     isRecord(entry) && typeof entry['savedAt'] === 'number' ? entry['savedAt'] : 0;
+  /** Le dernier brouillon lu ou écrit par cet onglet, par salle. */
+  const known = new Map<string, string>();
+  const textOf = (stage: DraftStage, { solution, notes }: RoomDraft): string =>
+    JSON.stringify([stage, solution, notes]);
   return {
     load: (code, stage, gems) => {
       const entry = store.load()?.[code];
       if (!isRecord(entry) || entry['stage'] !== stage) return null;
       const solution = parseSolution(entry['solution'], gems);
       const notes = parseNotes(entry['notes']);
-      return solution && notes && { solution, notes };
+      if (!solution || !notes) return null;
+      known.set(code, textOf(stage, { solution, notes }));
+      return { solution, notes };
     },
-    save: (code, stage, { solution, notes }) => {
+    save: (code, stage, draft) => {
+      const text = textOf(stage, draft);
+      if (known.get(code) === text) return;
       const others = Object.entries(store.load() ?? {})
         .filter(([other]) => other !== code)
         .sort(([, a], [, b]) => savedAt(b) - savedAt(a))
         .slice(0, MAX_ROOM_DRAFTS - 1);
-      const entry = { stage, savedAt: now(), solution, notes };
-      store.save({ ...Object.fromEntries(others), [code]: entry });
+      const entry = { stage, savedAt: now(), ...draft };
+      if (store.save({ ...Object.fromEntries(others), [code]: entry })) known.set(code, text);
     },
   };
 }

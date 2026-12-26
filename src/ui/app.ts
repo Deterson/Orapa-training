@@ -104,7 +104,7 @@ import { type DeletionStep, privacyPage } from './privacy';
 import { profilePage } from './profile';
 import { historyPage, isHistoryFilter, isHistorySort, pageCount } from './history';
 import { rulesPage } from './rules';
-import { browserDuelStore, browserRoomDrafts, browserSaveStore } from './storage';
+import { ROOM_DRAFTS_KEY, browserDuelStore, browserRoomDrafts, browserSaveStore } from './storage';
 import { t } from './strings';
 import { type AiClient, type AiDecision, createAiClient } from './aiClient';
 import {
@@ -122,7 +122,9 @@ import {
 import { type ImmersiveTool, immersiveBoardSvg } from './immersiveBoard';
 import { gemOrigin, gemSize, trayHtml } from './solutionBoard';
 import {
+  endingText,
   onlineBarHtml,
+  resignModal,
   roomBarHtml,
   roomBoardPage,
   roomProblemPage,
@@ -132,7 +134,7 @@ import {
 
 type Phase = 'idle' | 'loading' | 'options' | 'ready' | 'error';
 /** Fenêtre modale ouverte : « Nouvelle partie » sans compte alors qu'une partie est en cours (elle serait perdue). */
-type Ask = { kind: 'replace'; next: 'training' | 'duel' };
+type Ask = { kind: 'replace'; next: 'training' | 'duel' } | { kind: 'resign' };
 /** Infobulle temporaire, en bas de l'écran : « signal perdu », ou résumé d'un tir déjà fait (son numéro). */
 type Toast =
   { kind: 'lost' } | { kind: 'recap'; n: number } | { kind: 'wait' } | { kind: 'failed' };
@@ -185,7 +187,7 @@ interface State {
   /** Le crayon trace des lignes droites. */
   straight: boolean;
   ink: Ink;
-  /** Fenêtre modale ouverte : résumé d'un tir, ou remplacement de la partie en cours. */
+  /** Fenêtre modale ouverte : remplacement de la partie en cours, ou abandon d'un duel en ligne. */
   ask: Ask | null;
   /** Tir ou sonde annoncé par la bulle verte : le second clic au même endroit l'effectue. */
   pending: Pending | null;
@@ -619,6 +621,7 @@ export function startApp(
   };
 
   const duelResultTitle = (duel: Duel | RemoteDuel): string =>
+    (duel instanceof RemoteDuel ? endingText(duel.view) : null) ??
     duelOutcomeText(duel.status, duel.reveal().guesses.player !== null);
 
   /** Duel : alerte tant que le joueur doit répondre à la proposition de l'IA. */
@@ -730,13 +733,13 @@ export function startApp(
     return `<div class="modal-backdrop" data-options-backdrop><div class="modal" role="dialog" aria-modal="true" aria-label="${t.options.title}"><p class="modal-title">${t.options.title}</p><label class="check"><input type="checkbox" id="ext-diamond"${choose.diamond ? ' checked' : ''} />${t.options.diamond}</label><label class="check"><input type="checkbox" id="ext-black"${choose.blackBody ? ' checked' : ''} />${t.options.blackBody}</label><div class="actions"><button type="button" data-action="start-game">${t.options.play}</button><button type="button" class="ghost" data-action="cancel-options">${t.modal.cancel}</button></div></div></div>`;
   };
 
-  /** Fenêtre modale : choix des extensions, résumé d'un tir, ou remplacement de la partie en cours. */
+  /** Fenêtre modale : choix des extensions, remplacement de la partie en cours, ou abandon. */
   const modal = (): string => {
     const { ask } = state;
     if (state.choose) return optionsModal(state.choose);
     if (state.chooseDuel) return duelOptionsModal(state.chooseDuel);
     if (!ask) return '';
-    return replaceModal();
+    return ask.kind === 'resign' ? resignModal() : replaceModal();
   };
 
   /**
@@ -1168,7 +1171,12 @@ export function startApp(
           <span class="ext-chip" title="Extensions">${extensions}</span>`
               : ''
           }
-          <button type="button" class="ghost icon-btn fs-btn" data-action="enter-immersive" aria-label="${t.actions.fullscreen}" title="${t.actions.fullscreen}"${session && !session.finished ? '' : ' disabled'}>${FULLSCREEN_ICON}</button>
+          <button type="button" class="ghost icon-btn fs-btn" data-action="enter-immersive" aria-label="${t.actions.fullscreen}" title="${t.actions.fullscreen}"${session && !session.finished ? '' : ' disabled'}>${FULLSCREEN_ICON}</button>${
+            state.duel instanceof RemoteDuel && !state.duel.over
+              ? `
+          <button type="button" class="ghost" data-action="ask-resign"${awaitingArbiter() ? ' disabled' : ''}>${t.online.resign}</button>`
+              : ''
+          }
         </div>
         ${duelAlert()}`;
     const playing = state.phase === 'ready' && session !== null && !session.finished;
@@ -2110,15 +2118,15 @@ export function startApp(
     }
   };
 
-  /** Envoie un coup à l'arbitre, puis montre sa réponse. */
-  const playOnline = async (move: Move): Promise<void> => {
+  /** Envoie un coup (ou l'abandon) à l'arbitre, puis montre sa réponse. */
+  const sendOnline = async (send: (sync: RoomSync) => Promise<void>): Promise<void> => {
     const { room: current } = state;
     if (!current?.sync || current.sending) return;
     current.sending = true;
     render();
     let failed = false;
     try {
-      await current.sync.play(move);
+      await send(current.sync);
     } catch {
       failed = true;
     }
@@ -2130,6 +2138,27 @@ export function startApp(
     updateRoom(current);
     // Un second affichage effacerait l'animation de la réponse.
     if (remoteDuel() === before) render();
+  };
+  const playOnline = (move: Move): Promise<void> => sendOnline((room) => room.play(move));
+
+  /** Un autre onglet a changé les gemmes ou les notes de cette salle : on les reprend ici. */
+  const adoptRoomDraft = (): void => {
+    const { room: current } = state;
+    if (state.view !== 'room' || !current || gesturing) return;
+    const editing = draftInUse();
+    if (editing) {
+      const draft = roomDrafts.load(current.code, 'board', gemsFor(editing.extensions));
+      if (!draft) return;
+      editing.solution = draft.solution;
+    } else {
+      const online = remoteDuel();
+      const draft = online && !online.over && roomDrafts.load(current.code, 'play', online.gems);
+      if (!draft) return;
+      state.solution = draft.solution;
+      state.notes = newHistory(draft.notes);
+      state.confirm = null;
+    }
+    render();
   };
 
   /** Le plateau en construction reste dans ce navigateur jusqu'à sa validation. */
@@ -2398,6 +2427,7 @@ export function startApp(
     if (confirmed && ask.kind === 'replace') {
       return ask.next === 'duel' ? openDuelOptions() : openOptions();
     }
+    if (confirmed && ask.kind === 'resign') return void sendOnline((room) => room.resign());
     render();
   };
 
@@ -2954,6 +2984,11 @@ export function startApp(
         return render();
       case 'copy-room-link':
         return copyRoomLink();
+      case 'ask-resign':
+        state.ask = { kind: 'resign' };
+        render();
+        root.querySelector<HTMLElement>('[data-action="modal-cancel"]')?.focus();
+        return;
       case 'import-code':
         return importBoard();
       case 'copy-code':
@@ -3196,6 +3231,10 @@ export function startApp(
     void sync?.flush();
   };
   window.addEventListener('pagehide', saveAndSend);
+  // Émis seulement quand un autre onglet écrit.
+  window.addEventListener('storage', (event) => {
+    if (event.key === ROOM_DRAFTS_KEY) adoptRoomDraft();
+  });
   // Un clic en dehors de l'application (marges de la page) annule aussi le tir annoncé par la bulle.
   document.addEventListener('pointerdown', (event) => {
     if (!root.contains(event.target as Node)) cancelPending();
@@ -3304,6 +3343,11 @@ export function startApp(
       window.addEventListener('online', () => {
         void flushOutbox();
         void sync?.flush();
+        // La salle n'avait pas pu s'ouvrir, ou a manqué des coups pendant la coupure.
+        if (state.view !== 'room') return;
+        if (state.room?.status !== 'failed') return void state.room?.sync?.refresh();
+        openRoom();
+        render();
       });
     },
   };
