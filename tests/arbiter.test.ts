@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
-import { type ArbiterStore, StoreError, type StoredRoom, createArbiter } from '../arbiter/handler';
+import { StoreError, createArbiter } from '../arbiter/handler';
 import { connectSupabase, parseStoredRoom, secretKeyFrom } from '../arbiter/supabase';
 import { ENTRY_POINTS } from '../src/game/board';
-import type { Placement } from '../src/game/gems';
 import { generateMine } from '../src/game/generate';
 import { shoot } from '../src/game/laser';
-import type { EarlyEnd, OnlineView, PlayedMove, Seat } from '../src/game/onlineDuel';
+import type { OnlineView, Seat } from '../src/game/onlineDuel';
+import { memoryStore } from './memoryStore';
 
 const CODE = '0123456789';
 const boards = {
@@ -13,57 +13,9 @@ const boards = {
   guest: generateMine('arbitre-invite').placements,
 };
 
-/** Une base en mémoire, avec les mêmes refus que la vraie. Le jeton d'un joueur est sa place. */
+/** L'arbitre sur une base en mémoire. */
 function setup(first: Seat = 'host') {
-  const saved: Record<Seat, Placement[] | null> = { host: null, guest: null };
-  const moves: PlayedMove[] = [];
-  const answers: unknown[] = [];
-  let result: string | null = null;
-  let end: EarlyEnd | null = null;
-  const started = () => saved.host !== null && saved.guest !== null;
-
-  const room = (player: string, code: string): Promise<StoredRoom> => {
-    if (code !== CODE || (player !== 'host' && player !== 'guest')) {
-      return Promise.reject(new StoreError('notFound'));
-    }
-    return Promise.resolve({
-      extensions: { diamond: false, blackBody: false },
-      seat: player,
-      boards: { ...saved },
-      first: started() ? first : null,
-      moves: [...moves],
-      end,
-    });
-  };
-  const store: ArbiterStore = {
-    room,
-    submitBoard: (player, code, board) => {
-      const seat = player as Seat;
-      if (saved[seat] && JSON.stringify(saved[seat]) !== JSON.stringify(board)) {
-        return Promise.reject(new StoreError('conflict'));
-      }
-      saved[seat] = [...board];
-      return room(player, code);
-    },
-    addMove: (player, _code, entry) => {
-      if (result !== null || entry.n !== moves.length + 1) {
-        return Promise.reject(new StoreError('conflict'));
-      }
-      moves.push({ seat: player as Seat, move: entry.move });
-      answers.push(entry.answer);
-      result = entry.result;
-      return Promise.resolve();
-    },
-    resign: async (player, code) => {
-      await room(player, code);
-      if (!started()) throw new StoreError('conflict');
-      if (result === null) {
-        end = { reason: 'resigned', winner: player === 'host' ? 'guest' : 'host' };
-        result = end.winner;
-      }
-      return room(player, code);
-    },
-  };
+  const { store, moves, answers, forfeit, result } = memoryStore(CODE, first);
   const arbiter = createArbiter({
     store,
     playerOf: (token) => Promise.resolve(token === 'faux' ? null : token),
@@ -84,17 +36,11 @@ function setup(first: Seat = 'host') {
   const play = (who: string, n: number, move: unknown) =>
     send(who, { action: 'play', code: CODE, n, move });
   const resign = (who: string) => send(who, { action: 'resign', code: CODE });
-  /** Le forfait est prononcé par la base : l'arbitre le lit. */
-  const forfeit = (winner: Seat) => {
-    end = { reason: 'forfeit', winner };
-    result = winner;
-  };
   const ready = async () => {
     await send('host', { action: 'board', code: CODE, board: boards.host });
     await send('guest', { action: 'board', code: CODE, board: boards.guest });
   };
-  const outcome = () => result;
-  return { arbiter, store, send, play, resign, forfeit, ready, moves, answers, result: outcome };
+  return { arbiter, store, send, play, resign, forfeit, ready, moves, answers, result };
 }
 
 /** Une proposition jouable mais fausse. */
@@ -356,6 +302,13 @@ describe('arbitre : demandes', () => {
     expect(preflight.headers.get('access-control-allow-origin')).toBe('*');
   });
 
+  it('un joueur trop pressé doit attendre', async () => {
+    const { store, send } = setup();
+    store.room = () => Promise.reject(new StoreError('tooMany'));
+    const answer = await send('host', { action: 'state', code: CODE });
+    expect(answer).toMatchObject({ status: 429, error: 'tooMany' });
+  });
+
   it('une panne ne raconte rien au joueur', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const { store, send } = setup();
@@ -417,6 +370,7 @@ describe('arbitre : Supabase', () => {
       );
     await expect(refusing('PT404')).rejects.toMatchObject({ kind: 'notFound' });
     await expect(refusing('PT409')).rejects.toMatchObject({ kind: 'conflict' });
+    await expect(refusing('PT429')).rejects.toMatchObject({ kind: 'tooMany' });
     await expect(refusing('42501')).rejects.not.toBeInstanceOf(StoreError);
   });
 

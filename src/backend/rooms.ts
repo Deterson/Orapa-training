@@ -27,6 +27,7 @@ export interface Room {
 }
 
 /**
+ * `tooMany` : trop de salles créées, ou trop d'appels en une minute ;
  * `conflict` : salle complète (en la rejoignant) ou plateau déjà validé (en l'envoyant) ;
  * `failed` : réseau ou serveur, on peut réessayer.
  */
@@ -87,6 +88,7 @@ const ARBITER_KINDS: Record<string, RoomErrorKind> = {
   invalid: 'invalid',
   notFound: 'notFound',
   conflict: 'conflict',
+  tooMany: 'tooMany',
 };
 
 async function arbiterError(error: unknown): Promise<RoomError> {

@@ -44,7 +44,14 @@ Une fois le site relié à un projet Supabase ([`docs/backend.md`](docs/backend.
 - **Confidentialité** (`#/confidentialite`, connecté seulement) : suppression du compte et de ses parties.
 - Chaque utilisateur ne voit que ses parties (sécurité par ligne, testée en CI).
 
-Ensuite : la version 3 ajoutera un plateau personnalisé et un duel contre une IA, la version 4 un duel en direct contre un autre joueur (voir [`docs/roadmap.md`](docs/roadmap.md)).
+## Ce que font les versions 3 et 4 (duels)
+
+- **Duel contre l'IA** : cachez vos gemmes et cherchez celles de la machine pendant qu'elle cherche les vôtres (trois niveaux).
+- **Duel en ligne** (avec Supabase) : invitez un autre joueur par un lien, sans compte obligatoire. Un arbitre sur le serveur
+  garde les deux plateaux ; chacun joue quand il veut.
+- **Mode daltonien** : palette et motifs adaptés.
+
+La suite est dans [`docs/roadmap.md`](docs/roadmap.md).
 
 ## Développer
 

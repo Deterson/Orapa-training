@@ -42,7 +42,10 @@ aucun appel réseau. Le jeu reste jouable sans compte.
 6. **Activer la connexion anonyme** (duel en ligne sans compte) : Authentication → Sign In / Providers →
    *Allow anonymous sign-ins*. Sans elle, seuls les joueurs connectés à Google peuvent ouvrir une salle.
 7. **Publier l'arbitre** du duel en ligne (Edge Function `arbiter`) : `npm run arbiter:deploy`. Il n'a aucun secret à
-   configurer : Supabase lui fournit son adresse et sa clé. À relancer quand `arbiter/` ou les règles changent.
+   configurer : Supabase lui fournit son adresse et sa clé. Ensuite, GitHub Actions le republie avec le site à chaque push
+   sur `main`, si le **secret** `SUPABASE_ACCESS_TOKEN` existe (Settings → Secrets and variables → Actions → Secrets : un
+   jeton d'accès Supabase, limité si possible à `edge_functions_write`). Sans lui, le site est publié seul, avec un
+   avertissement dans le journal.
 8. Renseigner les deux variables ci-dessus et redéployer.
 
 ## Ce que le site demande à Google et conserve
@@ -54,6 +57,9 @@ notes ni les dessins ; pendant une partie en cours, la partie complète (mine, t
 est gardée pour pouvoir la reprendre ailleurs, et effacée à la fin. Le joueur peut supprimer son compte et toutes ses parties depuis la page
 Confidentialité (fonction SQL `delete_my_account()`), visible seulement connecté. Le site n'affiche **aucun texte
 de politique de confidentialité** ni de mentions légales (décision du propriétaire).
+
+Pour un duel en ligne : les deux joueurs (compte ou jeton anonyme), leurs plateaux, les coups et l'issue, supprimés après un
+an sans activité, ou avec le compte de l'un des deux.
 
 ## Ce que fait la base
 
@@ -71,6 +77,7 @@ de politique de confidentialité** ni de mentions légales (décision du propri�
 | `20261226000001_realtime.sql` | temps réel du duel en ligne : à chaque arrivée, plateau ou coup, un signal **vide** part sur le canal privé `room:<code>` ; politiques sur `realtime.messages` : seuls les deux joueurs de la salle l'écoutent, et ils n'y envoient que leur présence ; `room_view` donne la place du joueur |
 | `20261227000001_room_list.sql` | liste des duels en ligne : `room_view` dit si c'est au joueur de jouer (`myTurn`) et l'issue pour lui (`result`) ; `my_rooms` montre d'abord les parties en cours, trente au plus |
 | `20261228000001_room_end.sql` | abandon (`arbiter_resign`) et forfait après une semaine sans jouer à son tour : colonnes `ending` et `active_at` de `room_games`. Sans tâche planifiée : le forfait est prononcé dès que l'un des deux joueurs regarde la partie ou sa liste |
+| `20261229000001_limits.sql` | 120 appels par minute et par joueur au plus, toutes fonctions du duel en ligne confondues (table `player_calls`, refus `PT429`) ; `delete_old_rooms()` supprime les salles sans activité depuis un an, appelée par `keepalive()` |
 
 **L'arbitre** (`arbiter/`, construit en un seul fichier avec les règles de `src/game/`) est le seul à lire les deux
 plateaux. Il vérifie le jeton du joueur auprès du service Auth, rejoue les coups notés en base, applique les règles, puis
@@ -97,9 +104,11 @@ appliquée en production) et viennent avec leurs tests dans `supabase/tests/`.
 2. Variables `VITE_SUPABASE_URL` et `VITE_SUPABASE_ANON_KEY` créées dans les *variables* du dépôt
    GitHub (pas dans les secrets : ce sont des valeurs publiques).
 3. *Site URL* et *Redirect URLs* de Supabase = `https://orapa.gerzud.fr/`.
-4. Pousser sur `main` : `deploy.yml` construit le site avec ces valeurs.
+4. Appliquer les nouvelles migrations (`npx supabase db push --remote`), **puis** pousser sur `main` : `deploy.yml` publie
+   l'arbitre, puis le site avec ces valeurs.
 5. Essayer : connexion Google, une partie jusqu'au bout (« ✓ Enregistrée »), page Historique, page
    Profil, déconnexion, puis suppression d'un compte de test.
+   Pour le duel en ligne : une partie entre deux navigateurs, jusqu'au résultat.
 6. Vérifier dans Supabase (Table editor, Authentication) que la partie existe, puis que la
    suppression du compte a bien tout effacé.
 
@@ -107,7 +116,8 @@ appliquée en production) et viennent avec leurs tests dans `supabase/tests/`.
 
 Supabase met en pause un projet gratuit sans activité en base pendant une semaine (les données restent
 un an, réactivation depuis le tableau de bord). `.github/workflows/keepalive.yml` appelle
-`public.keepalive()` tous les trois jours avec la clé publique (mêmes variables `VITE_SUPABASE_*`).
+`public.keepalive()` tous les trois jours avec la clé publique (mêmes variables `VITE_SUPABASE_*`). Le même appel supprime les
+vieilles salles du duel en ligne.
 - **Projet déjà en pause :** le réactiver depuis le tableau de bord, appliquer la migration
   `20261217000001_keepalive.sql`, puis lancer le workflow à la main (Actions → Activité Supabase →
   *Run workflow*) pour vérifier la réponse.

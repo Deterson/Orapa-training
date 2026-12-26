@@ -19,6 +19,7 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - run: npm run arbiter:build
 
   # Sécurité par ligne : applique les migrations sur un Postgres vide et lance les tests SQL
   # (supabase/tests). Aucun projet Supabase n'est nécessaire.

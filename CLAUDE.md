@@ -5,7 +5,7 @@ Gameology ; édition française Miraludo). Le site génère une « mine » aléa
 gemmes cachées) et le joueur doit la reconstituer par déduction, en tirant des lasers, en
 prenant des notes et en plaçant ses propres gemmes, puis en soumettant sa solution.
 
-> Statut : **v1 livrée (v1.0.0)** ; **v3 livrée (v3.0.0)** : duel contre une IA à trois niveaux, éditeur de plateau, mode daltonien (voir « Duel contre l'IA ») ; **v2 livrée et en service (v2.0.0)** : connexion Google,
+> Statut : **v4 terminée côté code (v4.0.0), mise en ligne à faire** : duel en ligne entre deux joueurs (voir « Duel en ligne ») ; **v1 livrée (v1.0.0)** ; **v3 livrée (v3.0.0)** : duel contre une IA à trois niveaux, éditeur de plateau, mode daltonien (voir « Duel contre l'IA ») ; **v2 livrée et en service (v2.0.0)** : connexion Google,
 > parties en cours et terminées enregistrées sur le compte, historique, profil, suppression du
 > compte (Supabase, [`docs/backend.md`](docs/backend.md)), barre du haut, routeur et accueil, une
 > seule partie à la fois sans compte. `CLAUDE.md` et `docs/` sont la spécification.
@@ -268,7 +268,7 @@ propriétaire), **règle du livret** (une erreur = défaite ; si le premier à j
 - **Historique** : un duel terminé entre dans l'historique du compte (colonnes `mode`, `level`, issue `draw`) et le profil montre
   ses résultats par niveau ; les statistiques d'entraînement ne comptent pas les duels. Un duel en cours n'est jamais envoyé.
 
-## Duel en ligne (v4, en cours)
+## Duel en ligne (v4)
 
 Règles : [`docs/regles.md`](docs/regles.md) (« Duel en ligne ») ; serveur : [`docs/backend.md`](docs/backend.md).
 
@@ -282,6 +282,8 @@ Règles : [`docs/regles.md`](docs/regles.md) (« Duel en ligne ») ; serveur : [
 - **La partie locale** (entraînement ou duel contre l'IA) est mise de côté pendant un duel en ligne et retrouvée en le quittant.
   Les gemmes et les notes du joueur restent dans le navigateur, une entrée par salle (`orapa-training:rooms`), partagée
   entre les onglets.
+- **Exploitation** : 120 appels par minute et par joueur au plus, salle supprimée après un an sans activité (par `keepalive()`).
+  `tests/onlineGame.test.ts` joue une partie entre deux clients simulés et vérifie que le plateau adverse n'arrive qu'à la fin.
 - Les duels en ligne n'entrent pas dans l'historique du compte (après la v4).
 
 ## Soumission et correction
@@ -416,8 +418,8 @@ npm run build        # contrôle des types + build statique dans dist/
 npm run preview      # sert dist/ comme en production
 ```
 
-La CI (`.github/workflows/ci.yml`) lance lint, format, typecheck, tests et build à chaque
-push. Le déploiement (`deploy.yml`) publie `dist/` sur GitHub Pages à chaque push sur `main`.
+La CI (`.github/workflows/ci.yml`) lance lint, format, typecheck, tests et builds (site et arbitre) à chaque
+push. Le déploiement (`deploy.yml`) publie l'arbitre sur Supabase, puis `dist/` sur GitHub Pages, à chaque push sur `main`.
 
 ### Tester sur téléphone
 
@@ -469,7 +471,8 @@ v3.1 à v3.7 la **v4**.
 - v3.1 Décisions d'architecture (**fait** : Edge Functions et Realtime de Supabase, jeton anonyme sans compte
   obligatoire, IA toujours calculée dans le navigateur). v3.2 Joueurs et salles (**fait**). v3.3 Arbitre (**fait** : `arbiter/`,
   réutilise `src/game/` ; à publier par `npm run arbiter:deploy`). v3.4 Temps réel (**fait** : signal sans contenu, le site
-  relit ensuite l'arbitre). v3.5 Interface (**fait**). v3.6 Coupures et abandon (**fait**). v3.7 Sécurité et mise en ligne.
+  relit ensuite l'arbitre). v3.5 Interface (**fait**). v3.6 Coupures et abandon (**fait**). v3.7 Sécurité et mise en ligne
+  (code **fait**, v4.0.0 ; reste à publier, voir la roadmap).
 
 ## Questions ouvertes
 

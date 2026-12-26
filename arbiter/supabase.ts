@@ -79,6 +79,7 @@ export function connectSupabase({
     const code = isRecord(error) ? error['code'] : undefined;
     if (code === 'PT404') throw new StoreError('notFound');
     if (code === 'PT409') throw new StoreError('conflict');
+    if (code === 'PT429') throw new StoreError('tooMany');
     throw new Error(`${fn} : ${response.status} ${String(code)}`);
   };
 

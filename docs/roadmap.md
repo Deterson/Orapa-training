@@ -24,12 +24,13 @@ génération, de l'interface et de la soumission sont dans [`../CLAUDE.md`](../C
 - **v1 livrée (v1.0.0)** : le jeu complet (règles, générateur à graine, tirs, sondes, gemmes, notes, soumission, sauvegarde locale, page Règles) ; ses évolutions v1.0.1 à v1.0.17 sont listées plus bas.
 - **v2 livrée et en service (v2.0.0)** : connexion Google, parties en cours et terminées sur le compte, historique, profil, confidentialité et suppression du compte (Supabase) ; l'interface de jeu a été refondue de la v2.0.1 à la v2.0.27.
 - **v3 livrée (v3.0.0)** : le joueur cache ses gemmes et affronte une IA à trois niveaux (tours alternés, règle du livret), éditeur de plateau avec code de partage, duels sauvegardés en local et, une fois terminés, dans l'historique et le profil (migration SQL), mode daltonien.
+- **v4 terminée côté code (v4.0.0)**, pas encore en ligne : duel en direct contre un autre joueur, sans compte obligatoire, arbitré par le serveur ; lien d'invitation, temps réel, abandon et forfait.
 
 **Reste à faire**
 
 - **Restes des versions livrées** : essayer le site sur un vrai téléphone, confirmer les dimensions des gemmes sur les pièces, revoir une partie terminée case par case (non fait en v1.4).
 - **Réglages de la v3** : régler les niveaux de l'IA sur de vraies parties, valider le mode daltonien avec des joueurs concernés.
-- **v4** (étapes v3.1 à v3.7) : duel en direct contre un autre joueur ; v3.1 à v3.6 faites : une partie se joue du début à la fin. Pour l'essayer en vrai : appliquer les migrations, publier l'arbitre et activer la connexion anonyme dans Supabase ([`backend.md`](backend.md)).
+- **Mise en ligne de la v4** : le code est terminé (v4.0.0) ; reste à la publier et à jouer une vraie partie (étape v3.7, [`backend.md`](backend.md)).
 - Les décisions en attente sont dans « Questions ouvertes », en bas de page.
 
 ---
@@ -265,14 +266,13 @@ une partie entre deux personnes sur le vrai.
 On peut abandonner, une semaine sans jouer à son tour fait perdre par forfait, et une partie se retrouve après une coupure,
 un rechargement ou dans deux onglets à la fois (gemmes et notes comprises).
 
-### v3.7 Sécurité et mise en ligne (M)
+### v3.7 Sécurité et mise en ligne (M) : code fait, mise en ligne à faire
 
-- Un test joue une partie entre deux clients simulés. Il vérifie que le plateau d'un joueur n'est jamais envoyé
-  à l'autre avant la fin.
-- Le nombre d'appels par joueur est limité. Une salle et ses données sont supprimées après un an
-  sans activité.
-- GitHub Actions publie l'arbitre avec le site (jeton Supabase à ajouter aux secrets GitHub).
-- **Fini quand :** la v4 est en ligne et une vraie partie a été jouée.
+Une partie entière entre deux clients simulés vérifie que le plateau adverse n'arrive jamais avant la fin ; les appels sont
+limités par joueur, les salles supprimées après un an sans activité, et GitHub Actions publie l'arbitre avec le site.
+
+- **Fini quand :** la v4 est en ligne et une vraie partie a été jouée. Reste, dans cet ordre : appliquer les migrations,
+  activer la connexion anonyme, ajouter le secret `SUPABASE_ACCESS_TOKEN`, fusionner `v4` sur `main`, jouer une partie.
 
 ### Après la v4 (optionnel)
 
@@ -343,6 +343,7 @@ Une ligne par version, dans l'ordre.
 - **v3.0.8** : temps réel du duel en ligne (étape v3.4) : les coups et la présence de l'adversaire s'affichent aussitôt.
 - **v3.0.9** : interface du duel en ligne (étape v3.5) : on joue une partie entière contre un autre joueur, depuis l'accueil.
 - **v3.0.10** : abandon et forfait après une semaine dans le duel en ligne (étape v3.6) ; deux onglets d'une même partie restent d'accord.
+- **v4.0.0** : duel en ligne complet (étape v3.7) : appels limités par joueur, salles supprimées après un an, arbitre publié par GitHub Actions, partie entière testée entre deux clients simulés.
 
 ## Questions ouvertes
 

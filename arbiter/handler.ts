@@ -41,16 +41,18 @@ export interface StoredRoom {
 
 /**
  * `notFound` : salle inconnue de ce joueur ; `conflict` : plateau déjà validé, place du coup déjà prise, ou
- * abandon d'une partie qui n'a pas commencé.
+ * abandon d'une partie qui n'a pas commencé ; `tooMany` : trop d'appels de ce joueur en une minute.
  */
 export class StoreError extends Error {
-  readonly kind: 'notFound' | 'conflict';
-  constructor(kind: 'notFound' | 'conflict') {
+  readonly kind: 'notFound' | 'conflict' | 'tooMany';
+  constructor(kind: StoreError['kind']) {
     super(kind);
     this.name = 'StoreError';
     this.kind = kind;
   }
 }
+
+const STORE_STATUS = { notFound: 404, conflict: 409, tooMany: 429 } as const;
 
 export interface ArbiterStore {
   room(player: string, code: string): Promise<StoredRoom>;
@@ -186,7 +188,7 @@ export function createArbiter(deps: ArbiterDeps): (request: Request) => Promise<
         return refuse(error.kind === 'invalid' ? 400 : 409, error.kind);
       }
       if (error instanceof StoreError) {
-        return refuse(error.kind === 'notFound' ? 404 : 409, error.kind);
+        return refuse(STORE_STATUS[error.kind], error.kind);
       }
       // Le détail reste dans le journal du serveur : il pourrait parler des plateaux.
       console.error(error);
