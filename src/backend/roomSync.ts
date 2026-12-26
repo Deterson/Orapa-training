@@ -20,7 +20,7 @@ export interface RoomSync {
   /** Relit la salle maintenant. N'échoue jamais : une coupure se rattrape à la lecture suivante. */
   refresh(): Promise<void>;
   submitBoard(board: readonly Placement[]): Promise<void>;
-  /** Joue le coup suivant. Échoue seulement si l'arbitre ne l'a pas reçu. */
+  /** Joue le coup suivant. Échoue si l'arbitre ne l'a pas reçu, sauf si la partie est finie entre-temps. */
   play(move: Move): Promise<void>;
   /** Abandonne. Échoue seulement si l'arbitre ne l'a pas reçu. */
   resign(): Promise<void>;
@@ -148,7 +148,8 @@ export function createRoomSync({
       } catch (error) {
         // La réponse a pu se perdre alors que le coup est passé, ou un autre onglet a joué : on relit.
         await refresh();
-        if (current.game === null || current.game.moves <= game.moves) throw error;
+        // Un abandon ou un forfait finit la partie sans ajouter de coup : elle se montre, sans erreur.
+        if (!over() && (current.game?.moves ?? 0) <= game.moves) throw error;
       }
     },
     async resign() {

@@ -9,6 +9,7 @@ import { cellLabel, parseCell, parseEntryLabel } from './board';
 import { RESULT_COLOR_LABELS } from './colors';
 import { type Camp, Duel, type DuelStatus, isValidBoard } from './duel';
 import { type Extensions, type Placement, gemsFor } from './gems';
+import { ABSORBED } from './laser';
 import type { ProbeContent } from './probe';
 import { isInt, isRecord, parsePlacement } from './save';
 import type { ProbeRecord, ShotRecord } from './session';
@@ -252,7 +253,9 @@ function parseShot(value: unknown): ShotRecord | null {
   const { n, entry, exit, color } = value;
   if (!isInt(n) || typeof entry !== 'string' || typeof exit !== 'string') return null;
   if (typeof color !== 'string' || !Object.hasOwn(RESULT_COLOR_LABELS, color)) return null;
-  if (parseEntryLabel(entry) === null || parseEntryLabel(exit) === null) return null;
+  if (parseEntryLabel(entry) === null) return null;
+  // Un rayon absorbé par le Corps noir n'a pas de repère de sortie.
+  if (exit !== ABSORBED && parseEntryLabel(exit) === null) return null;
   return { n, entry, exit, color: color as ShotRecord['color'] };
 }
 

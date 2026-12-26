@@ -344,6 +344,7 @@ Une ligne par version, dans l'ordre.
 - **v3.0.9** : interface du duel en ligne (étape v3.5) : on joue une partie entière contre un autre joueur, depuis l'accueil.
 - **v3.0.10** : abandon et forfait après une semaine dans le duel en ligne (étape v3.6) ; deux onglets d'une même partie restent d'accord.
 - **v4.0.0** : duel en ligne complet (étape v3.7) : appels limités par joueur, salles supprimées après un an, arbitre publié par GitHub Actions, partie entière testée entre deux clients simulés.
+- **v4.0.1** : duel en ligne avec le Corps noir : un rayon absorbé ne bloque plus la partie (« Envoi impossible »).
 
 ## Questions ouvertes
 

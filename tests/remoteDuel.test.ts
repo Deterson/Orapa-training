@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { ENTRY_POINTS } from '../src/game/board';
 import { generateMine } from '../src/game/generate';
 import { BASE_GEM_IDS } from '../src/game/gems';
+import { isAbsorbed } from '../src/game/laser';
 import { emptyNotes } from '../src/game/notes';
 import {
   type EarlyEnd,
@@ -71,6 +73,46 @@ describe('duel en ligne vu du navigateur', () => {
         guesses: { player: boards[other], ai: boards[seat] },
       });
     }
+  });
+});
+
+describe('réponses venues du réseau', () => {
+  it.each([
+    { diamond: false, blackBody: false },
+    { diamond: true, blackBody: false },
+    { diamond: false, blackBody: true },
+    { diamond: true, blackBody: true },
+  ])('toutes les réponses se lisent, extensions %o', (extensions) => {
+    const duel = OnlineDuel.replay({
+      code: '0123456789',
+      extensions,
+      first: 'host',
+      boards: {
+        host: generateMine('reseau-hote', extensions).placements,
+        guest: generateMine('reseau-invite', extensions).placements,
+      },
+      moves: [],
+      end: null,
+    });
+    const questions: Move[] = [
+      ...ENTRY_POINTS.map(({ label }): Move => ({ kind: 'fire', target: label })),
+      ...[...'ABCDEFGH'].flatMap((row) =>
+        Array.from({ length: 10 }, (_, i): Move => ({ kind: 'probe', target: `${row}${i + 1}` })),
+      ),
+    ];
+    const left = { host: [...questions], guest: [...questions] };
+    for (;;) {
+      const seat = duel.view('host').myTurn ? 'host' : 'guest';
+      const move = left[seat].shift();
+      if (!move) break;
+      // Null : question gratuite, le tour ne passe pas.
+      if (duel.play(seat, move) === null) continue;
+      for (const side of ['host', 'guest'] as const) {
+        const view = duel.view(side);
+        expect(parseOnlineView(JSON.parse(JSON.stringify(view)))).toEqual(view);
+      }
+    }
+    expect(duel.view('host').mine.shots.some(isAbsorbed)).toBe(extensions.blackBody);
   });
 });
 

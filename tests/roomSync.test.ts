@@ -244,6 +244,17 @@ describe('synchronisation d’une salle', () => {
     sync.stop();
   });
 
+  it('un coup refusé parce que l’adversaire a abandonné montre la fin, sans erreur', async () => {
+    const [start] = views() as [OnlineView];
+    const { sync, game } = follow(baseRoom('host'));
+    game.mockResolvedValue(start);
+    await sync.refresh();
+    game.mockResolvedValue({ ...start, status: 'won', ending: 'resigned', myTurn: false });
+    await sync.play(fire('A'));
+    expect(sync.current.game?.status).toBe('won');
+    sync.stop();
+  });
+
   it('suit la présence de l’adversaire, inconnue sans canal', () => {
     const { sync, live } = follow(baseRoom('host'));
     live.connected(true);
