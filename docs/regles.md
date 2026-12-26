@@ -210,6 +210,10 @@ Mêmes règles que le duel contre l'IA (tours alternés, questions gratuites, fi
 sur le serveur garde les deux plateaux, tire au hasard qui commence et refuse un plateau ou une proposition qui
 enfreint les règles a à e : une proposition refusée ne fait pas perdre.
 
+- **Coup préparé** : hors de son tour, on peut préparer un tir ou sa proposition ; il part dès que le tour arrive. Un tir
+  préparé est oublié si c'est le dernier tour.
+- **Spectateurs** : qui a le lien peut regarder la partie. Il voit les questions, les réponses et les notes des deux joueurs,
+  mais leurs gemmes seulement à la fin.
 - **Abandon** : possible à tout moment, même hors de son tour ; l'autre joueur gagne.
 - **Forfait** : un joueur qui laisse passer une semaine sans jouer alors que c'est son tour perd la partie, dernier tour
   compris. Le délai repart à chaque coup.

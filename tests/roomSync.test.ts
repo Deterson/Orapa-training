@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { type LiveClientLike, type LiveHandlers, createLiveService } from '../src/backend/live';
 import {
-  OFFLINE_REFRESH_MS,
-  ONLINE_REFRESH_MS,
-  type RoomSnapshot,
-  createRoomSync,
-} from '../src/backend/roomSync';
+  AIM_INTERVAL_MS,
+  type LiveClientLike,
+  type LiveHandlers,
+  createLiveService,
+} from '../src/backend/live';
+import { OFFLINE_REFRESH_MS, ONLINE_REFRESH_MS } from '../src/backend/poller';
+import { type RoomSnapshot, createRoomSync } from '../src/backend/roomSync';
 import type { Room } from '../src/backend/rooms';
 import { generateMine } from '../src/game/generate';
 import { type Move, OnlineDuel, type OnlineView, type Seat } from '../src/game/onlineDuel';
@@ -344,14 +345,21 @@ describe('canal temps réel', () => {
   function fakeClient() {
     const opened: string[] = [];
     const log: string[] = [];
-    let signal: () => void = () => undefined;
+    const listened: string[] = [];
+    const sent: unknown[] = [];
+    let signal: (payload?: unknown) => void = () => undefined;
     let presence: () => void = () => undefined;
     let status: (status: string) => void = () => undefined;
     let present: Record<string, unknown[]> = {};
     const channel: ReturnType<LiveClientLike['channel']> = {
-      on: (type: string, _filter: unknown, callback: () => void) => {
-        if (type === 'broadcast') signal = callback;
-        else presence = callback;
+      on: (
+        type: string,
+        { event }: { event: string },
+        callback: (message: { payload?: unknown }) => void,
+      ) => {
+        listened.push(event);
+        if (type === 'broadcast') signal = (payload) => callback({ payload });
+        else presence = () => callback({});
         return channel;
       },
       subscribe: (callback) => {
@@ -363,6 +371,10 @@ describe('canal temps réel', () => {
         return Promise.resolve('ok');
       },
       presenceState: () => present,
+      send: ({ payload }) => {
+        sent.push(payload);
+        return Promise.resolve('ok');
+      },
     };
     const client: LiveClientLike = {
       realtime: {
@@ -385,7 +397,9 @@ describe('canal temps réel', () => {
       client,
       opened,
       log,
-      signal: () => signal(),
+      listened,
+      sent,
+      signal: (payload?: unknown) => signal(payload),
       status: (value: string) => status(value),
       presence: (value: Record<string, unknown[]>) => {
         present = value;
@@ -413,6 +427,59 @@ describe('canal temps réel', () => {
     fake.status('SUBSCRIBED');
     expect(on.connected).toHaveBeenLastCalledWith(true);
     expect(on.changed).toHaveBeenCalledTimes(3);
+  });
+
+  it('en spectateur : ni place ni présence, mais les signaux de la salle et des feuilles', async () => {
+    const fake = fakeClient();
+    const on = handlers();
+    createLiveService(fake.client).watch(CODE, null, on);
+    await flush();
+    fake.status('SUBSCRIBED');
+    expect(fake.listened).toEqual(['changed', 'sheet']);
+    expect(fake.log).not.toContain('track');
+    fake.signal();
+    expect(on.changed).toHaveBeenCalledTimes(2);
+  });
+
+  it('montre sa visée à l’adversaire, sans répéter ni saturer', async () => {
+    const fake = fakeClient();
+    const link = createLiveService(fake.client).aim(CODE, 'host', vi.fn());
+    link.send({ target: 'A1', name: 'Ada' });
+    await flush();
+    // Canal pas encore ouvert : rien ne part.
+    expect(fake.opened).toEqual([`aim:${CODE} privé host`]);
+    expect(fake.sent).toEqual([]);
+    fake.status('SUBSCRIBED');
+    link.send({ target: 'A2', name: 'Ada' });
+    await flush();
+    link.send({ target: 'A3', name: 'Ada' });
+    link.send({ target: 'A4', name: 'Ada' });
+    await flush();
+    expect(fake.sent).toEqual([{ seat: 'host', target: 'A2', name: 'Ada' }]);
+    await vi.advanceTimersByTimeAsync(AIM_INTERVAL_MS);
+    link.send({ target: 'A4', name: 'Ada' });
+    await vi.advanceTimersByTimeAsync(AIM_INTERVAL_MS * 3);
+    expect(fake.sent.slice(1)).toEqual([{ seat: 'host', target: 'A4', name: 'Ada' }]);
+    link.stop();
+    expect(fake.log).toContain('remove');
+  });
+
+  it('ne reçoit que la visée de l’adversaire, vérifiée', async () => {
+    const fake = fakeClient();
+    const receive = vi.fn();
+    createLiveService(fake.client).aim(CODE, 'host', receive);
+    await flush();
+    fake.signal({ seat: 'host', target: 'A1', name: 'moi' });
+    fake.signal({ seat: 'guest', target: '<b>', name: 'x' });
+    fake.signal({ seat: 'guest', target: 'E4' });
+    fake.signal(null);
+    expect(receive).not.toHaveBeenCalled();
+    fake.signal({ seat: 'guest', target: 'E4', name: ` ${'n'.repeat(50)}` });
+    expect(receive).toHaveBeenLastCalledWith({ target: 'E4', name: 'n'.repeat(20) });
+    fake.signal({ seat: 'guest', target: '14', name: '' });
+    expect(receive).toHaveBeenLastCalledWith({ target: '14', name: '' });
+    fake.signal({ seat: 'guest', target: null, name: '' });
+    expect(receive).toHaveBeenLastCalledWith({ target: null, name: '' });
   });
 
   it('ne prend pas son propre second onglet pour l’adversaire', async () => {

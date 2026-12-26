@@ -331,7 +331,6 @@ describe('pièces du duel', () => {
       newGameBlocked: true,
       accountReady: false,
       user: null,
-      theme: 'light' as const,
     };
     const training = headerHtml(model);
     expect(training).toContain('data-action="new-game" disabled');

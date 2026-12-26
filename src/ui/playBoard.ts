@@ -11,7 +11,7 @@ import type { Ink, Notes } from '../game/notes';
 import type { ProbeRecord, ShotRecord } from '../game/session';
 import { type Solution, type SolutionIssue, gemsOf } from '../game/solution';
 import {
-  type Pending,
+  type Bubble,
   boardFrame,
   bubbleSvg,
   cursorSvg,
@@ -44,8 +44,8 @@ export interface PlayView {
   hypothesis: ShotResult | null;
   /** Case du curseur clavier (sonder sans souris). */
   cursor: { row: number; col: number };
-  /** Tir ou sonde annoncé par la bulle verte, qui part au second clic. */
-  pending: Pending | null;
+  /** Tir ou sonde annoncé (il part au second clic), ou enregistré en attendant son tour. */
+  bubble: Bubble | null;
   /** Dernier tir et dernière case sondée : leurs marques apparaissent en s'animant. */
   fresh: { shot: number | null; probe: string | null };
 }
@@ -81,7 +81,7 @@ export function playBoardSvg(view: PlayView): string {
     ),
     gemButtonsSvg(view),
     playing ? cursorSvg(view.cursor) : '',
-    bubbleSvg(view.pending),
+    bubbleSvg(view.bubble),
   ].join('');
   return boardFrame(
     'Grille de jeu : tirez depuis les repères du bord, sondez les cases, placez vos gemmes, notez',

@@ -14,6 +14,8 @@ export const fr = {
   actions: {
     newGame: 'Nouvelle partie',
     submit: 'Soumettre',
+    presubmit: 'Pré-soumettre',
+    cancelSubmit: 'Annuler la soumission',
     replay: 'Rejouer',
     showNotes: 'Notes',
     showGems: 'Gemmes',
@@ -64,19 +66,16 @@ export const fr = {
       'Vous allez perdre votre partie en cours. Connectez-vous pour sauvegarder plusieurs parties en même temps.',
     replaceConfirm: 'Continuer',
   },
-  /** Bulle verte du premier clic sur un repère (laser) ou une case (sonde) ; le second clic tire. */
+  /** Bulle du premier clic sur un repère (laser) ou une case (sonde) ; le second clic tire. */
   bubble: {
     fire: (label: string) => `Tirer en ${label} ?`,
-    probe: (cell: string) => `Tirer en ${cell} ?`,
+    // Duel, hors de son tour : le tir est enregistré et part au tour du joueur.
+    prefire: (label: string) => `Pré-tirer en ${label} ?`,
+    waiting: 'En attente de votre tour',
   },
   /** Écran de résultat : étiquette (lecteurs d'écran) d'un tir que la proposition ne reproduit pas. */
   result: {
     mismatch: 'ne correspond pas à votre proposition',
-  },
-  /** Bouton jour / nuit de la barre du haut. */
-  theme: {
-    toDark: 'Mode nuit',
-    toLight: 'Mode jour',
   },
   /** Mode daltonien : palette adaptée, motifs sur les gemmes, lettres sur les pastilles. */
   colorblind: {
@@ -186,9 +185,10 @@ export const fr = {
     aiBoard: "Plateau de l'IA",
     enlarge: 'Agrandir',
     won: 'Gagné',
+    wonWrong: "Gagné : l'adversaire a soumis un plateau erroné",
     lost: 'Perdu',
     lostWrong: 'Perdu, votre prédiction était fausse',
-    lostBeaten: 'Perdu, votre adversaire a fait une prédiction juste',
+    lostBeaten: "Perdu : l'adversaire a trouvé votre plateau",
     draw: 'Égalité',
     alertTitle: 'Votre adversaire a fait une prédiction',
     alertText:
@@ -226,8 +226,18 @@ export const fr = {
       forfeit: { won: 'Gagné par forfait', lost: 'Perdu par forfait' },
     },
     see: 'Voir',
+    qr: 'QR code du lien',
+    join: 'Rejoindre',
+    spectator: 'Spectateur',
+    players: { host: 'Joueur 1', guest: 'Joueur 2' },
+    missing: 'absent',
+    preparing: 'prépare son plateau',
+    set: 'prêt',
+    turnOf: (player: string) => `Tour : ${player}`,
+    lastTurnOf: (player: string) => `Dernier tour : ${player}`,
+    winner: (player: string) => `${player} gagne`,
+    endedBy: { resigned: 'abandon', forfeit: 'forfait' },
     notFound: 'Salle introuvable',
-    full: 'Salle complète',
     failed: 'Connexion impossible.',
     sendFailed: 'Envoi impossible.',
     tooMany: 'Trop de salles.',

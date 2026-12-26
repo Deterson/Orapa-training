@@ -58,8 +58,9 @@ est gardée pour pouvoir la reprendre ailleurs, et effacée à la fin. Le joueur
 Confidentialité (fonction SQL `delete_my_account()`), visible seulement connecté. Le site n'affiche **aucun texte
 de politique de confidentialité** ni de mentions légales (décision du propriétaire).
 
-Pour un duel en ligne : les deux joueurs (compte ou jeton anonyme), leurs plateaux, les coups et l'issue, supprimés après un
-an sans activité, ou avec le compte de l'un des deux.
+Pour un duel en ligne : les deux joueurs (compte ou jeton anonyme), leurs plateaux, les coups, leurs notes et l'issue, supprimés après un
+an sans activité, ou avec le compte de l'un des deux. Le prénom du compte Google est montré à l'adversaire pendant la partie, sans être
+enregistré avec elle.
 
 ## Ce que fait la base
 
@@ -78,16 +79,24 @@ an sans activité, ou avec le compte de l'un des deux.
 | `20261227000001_room_list.sql` | liste des duels en ligne : `room_view` dit si c'est au joueur de jouer (`myTurn`) et l'issue pour lui (`result`) ; `my_rooms` montre d'abord les parties en cours, trente au plus |
 | `20261228000001_room_end.sql` | abandon (`arbiter_resign`) et forfait après une semaine sans jouer à son tour : colonnes `ending` et `active_at` de `room_games`. Sans tâche planifiée : le forfait est prononcé dès que l'un des deux joueurs regarde la partie ou sa liste |
 | `20261229000001_limits.sql` | 120 appels par minute et par joueur au plus, toutes fonctions du duel en ligne confondues (table `player_calls`, refus `PT429`) ; `delete_old_rooms()` supprime les salles sans activité depuis un an, appelée par `keepalive()` |
+| `20270102000001_spectators.sql` | spectateurs : `look_room` (la salle sans y entrer), `arbiter_watch` (réservée à l'arbitre), notes des joueurs (table `room_sheets`, **sans accès direct**, écrite par `save_sheet`, 100 000 caractères au plus) ; qui a le lien écoute le canal `room:<code>` ; canal `aim:<code>` réservé aux deux joueurs, pour leur curseur |
 
 **L'arbitre** (`arbiter/`, construit en un seul fichier avec les règles de `src/game/`) est le seul à lire les deux
 plateaux. Il vérifie le jeton du joueur auprès du service Auth, rejoue les coups notés en base, applique les règles, puis
 ne renvoie au joueur que ce qu'il a le droit de voir (`OnlineView`) : le plateau adverse n'y figure qu'à la fin. La clé
 secrète ne quitte pas Supabase.
 
+**Un spectateur** (`action: 'watch'`) reçoit de l'arbitre une vue à part (`SpectatorView`) : les questions, les réponses et les
+notes, sans les plateaux ni les propositions avant la fin. Il lui faut un jeton, anonyme au besoin.
+
 **Le temps réel** (Supabase Realtime) ne transporte jamais la partie : à chaque signal, le site relit la salle par
 `room_state` et l'arbitre (`src/backend/live.ts`, `roomSync.ts`). Sans lui, le duel marche encore : la salle est relue
 toutes les 3 secondes. Rien à configurer ; on peut décocher *Allow public access* dans Realtime → Settings, le site
 n'utilisant que des canaux privés.
+
+Le **curseur de l'adversaire** passe d'un navigateur à l'autre par le canal `aim:<code>` : la case ou le repère survolé et le
+prénom, cinq fois par seconde au plus, seulement si l'adversaire est connecté. Rien n'est enregistré. Le plan gratuit permet
+100 messages par seconde, deux millions par mois et 200 connexions.
 
 Un **joueur anonyme** est un utilisateur Supabase ordinaire (rôle `authenticated`, `is_anonymous`), dont le jeton reste
 dans le navigateur. Il n'est créé qu'en créant ou en ouvrant une salle, et le site ne le montre pas comme connecté.

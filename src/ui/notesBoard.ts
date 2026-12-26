@@ -37,7 +37,7 @@ const ERASER_ICON =
 const LINE_ICON =
   '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 20 20 4"/></svg>';
 
-/** Encres proposées (« ink » : noir en mode jour, blanc en mode nuit). */
+/** Encres proposées (« ink » : la couleur du texte, claire). */
 export const INKS: readonly Ink[] = ['ink', 'red', 'yellow', 'blue'];
 
 function toolButton(
@@ -78,7 +78,7 @@ export interface TabsView {
 function pencilToolsHtml({ tool, ink, straight, history }: TabsView): string {
   const inks = INKS.map(
     (name) =>
-      `<button type="button" class="ink" data-ink="${name}" aria-pressed="${tool === 'pencil' && ink === name}" aria-label="Encre ${INK_LABEL[name]}" title="Encre ${INK_LABEL[name]}"><span ${name === 'ink' ? 'class="ink-auto"' : `style="background:${INK_COLOR[name]}"`} aria-hidden="true"></span></button>`,
+      `<button type="button" class="ink" data-ink="${name}" aria-pressed="${tool === 'pencil' && ink === name}" aria-label="Encre ${INK_LABEL[name]}" title="Encre ${INK_LABEL[name]}"><span style="background:${INK_COLOR[name]}" aria-hidden="true"></span></button>`,
   ).join('');
   const line = `<button type="button" class="tool icon-tool" data-action="toggle-line" aria-pressed="${tool === 'pencil' && straight}" aria-label="${t.tools.line}" title="${t.tools.line}">${LINE_ICON}</button>`;
   const hasNotes = Object.keys(history.present.marks).length + history.present.strokes.length > 0;

@@ -10,7 +10,7 @@ import {
   restingTool,
   tabsHtml,
 } from '../src/ui/notesBoard';
-import type { Pending } from '../src/ui/board';
+import type { Bubble } from '../src/ui/board';
 import { playBoardSvg } from '../src/ui/playBoard';
 import { gemButtonsSvg, trayHtml } from '../src/ui/solutionBoard';
 import type { ProbeRecord, ShotRecord } from '../src/game/session';
@@ -29,7 +29,7 @@ const baseView = {
   ink: 'ink' as const,
   hypothesis: null,
   cursor: { row: 0, col: 0 },
-  pending: null as Pending | null,
+  bubble: null as Bubble | null,
   fresh: { shot: null as number | null, probe: null as string | null },
 };
 
@@ -83,7 +83,7 @@ describe('onglets « Gemmes » et « Crayon »', () => {
     const html = tabs({ tool: 'pencil', ink: 'red' });
     for (const ink of ['ink', 'red', 'yellow', 'blue']) expect(html).toContain(`data-ink="${ink}"`);
     expect(html).not.toContain('data-ink="black"');
-    expect(html).toContain('class="ink-auto"');
+    expect(html).toMatch(/data-ink="ink"[^>]*><span style="background:var\(--fg\)"/);
     expect(html).toMatch(/data-ink="red" aria-pressed="true"/);
     // Avec un autre outil que le crayon, aucune encre n'est enfoncée.
     expect(tabs({ tool: 'eraser', ink: 'red' })).toMatch(/data-ink="red" aria-pressed="false"/);
@@ -199,34 +199,63 @@ describe('bulle de confirmation du tir', () => {
   });
 
   it('annonce un laser : « Tirer en E ? » au-dessus du repère, qui est entouré en vert', () => {
-    const html = playBoardSvg({ ...baseView, pending: { kind: 'fire', label: 'E' } });
+    const html = playBoardSvg({
+      ...baseView,
+      bubble: { target: { kind: 'fire', label: 'E' }, mode: 'fire' },
+    });
     // La queue est en bas : la bulle est au-dessus du repère.
     expect(html).toContain('class="shot-bubble from-bottom"');
     expect(html).toContain('>Tirer en E ?<');
     expect(html).toContain('class="pending-ring"');
     // Un repère du haut n'a pas de place au-dessus : la bulle passe au-dessous.
-    const top = playBoardSvg({ ...baseView, pending: { kind: 'fire', label: '3' } });
+    const top = playBoardSvg({
+      ...baseView,
+      bubble: { target: { kind: 'fire', label: '3' }, mode: 'fire' },
+    });
     expect(top).toContain('class="shot-bubble from-top"');
     // Elle laisse passer le pointeur : le second clic tombe sur le repère.
     expect(html.indexOf('shot-bubble')).toBeGreaterThan(html.indexOf('data-fire="E"'));
   });
 
   it('annonce une sonde : « Tirer en E4 ? » au-dessus de la case, ou en dessous en haut de grille', () => {
-    const middle = playBoardSvg({ ...baseView, pending: { kind: 'probe', cell: 'E4' } });
+    const middle = playBoardSvg({
+      ...baseView,
+      bubble: { target: { kind: 'probe', cell: 'E4' }, mode: 'fire' },
+    });
     expect(middle).toContain('>Tirer en E4 ?<');
     expect(middle).toContain('from-bottom');
     expect(middle).toContain('class="pending-ring"');
-    const top = playBoardSvg({ ...baseView, pending: { kind: 'probe', cell: 'A4' } });
+    const top = playBoardSvg({
+      ...baseView,
+      bubble: { target: { kind: 'probe', cell: 'A4' }, mode: 'fire' },
+    });
     expect(top).toContain('from-top');
   });
 
+  it("hors de son tour : « Pré-tirer en B4 ? », puis la bulle neutre d'un tir enregistré", () => {
+    const target = { kind: 'probe', cell: 'B4' } as const;
+    const ask = playBoardSvg({ ...baseView, bubble: { target, mode: 'prefire' } });
+    expect(ask).toContain('>Pré-tirer en B4 ?<');
+    expect(ask).not.toContain('is-waiting');
+    const waiting = playBoardSvg({ ...baseView, bubble: { target, mode: 'waiting' } });
+    expect(waiting).toContain('>En attente de votre tour<');
+    expect(waiting).toMatch(/class="shot-bubble from-\w+ is-waiting"/);
+    expect(waiting).toContain('class="pending-ring is-waiting"');
+  });
+
   it('un repère ou une case inconnus ne dessinent rien', () => {
-    expect(playBoardSvg({ ...baseView, pending: { kind: 'fire', label: 'ZZ' } })).not.toContain(
-      'shot-bubble',
-    );
-    expect(playBoardSvg({ ...baseView, pending: { kind: 'probe', cell: 'Z99' } })).not.toContain(
-      'shot-bubble',
-    );
+    expect(
+      playBoardSvg({
+        ...baseView,
+        bubble: { target: { kind: 'fire', label: 'ZZ' }, mode: 'fire' },
+      }),
+    ).not.toContain('shot-bubble');
+    expect(
+      playBoardSvg({
+        ...baseView,
+        bubble: { target: { kind: 'probe', cell: 'Z99' }, mode: 'fire' },
+      }),
+    ).not.toContain('shot-bubble');
   });
 });
 

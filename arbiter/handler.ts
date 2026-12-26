@@ -7,7 +7,8 @@
  *   { action: 'board', code, board }                valide son plateau
  *   { action: 'play', code, n, move }               joue le coup numéro `n` (voir `Move`)
  *   { action: 'resign', code }                      abandonne
- * Réponse : { game: OnlineView | null } (null tant que les deux plateaux ne sont pas là), ou { error }.
+ *   { action: 'watch', code }                       la partie, telle qu'un spectateur la voit (`SpectatorView`)
+ * Réponse : { game } (`OnlineView`, null tant que les deux plateaux ne sont pas là), ou { error }.
  */
 import type { Extensions, Placement } from '../src/game/gems';
 import {
@@ -39,6 +40,11 @@ export interface StoredRoom {
   end: EarlyEnd | null;
 }
 
+/** La même salle pour un spectateur, avec les notes enregistrées par les joueurs. */
+export interface WatchedRoom extends Omit<StoredRoom, 'seat'> {
+  notes: Record<Seat, unknown>;
+}
+
 /**
  * `notFound` : salle inconnue de ce joueur ; `conflict` : plateau déjà validé, place du coup déjà prise, ou
  * abandon d'une partie qui n'a pas commencé ; `tooMany` : trop d'appels de ce joueur en une minute.
@@ -64,6 +70,8 @@ export interface ArbiterStore {
   ): Promise<void>;
   /** Abandonne ; sans effet sur une partie déjà finie. */
   resign(player: string, code: string): Promise<StoredRoom>;
+  /** N'importe quelle salle dont on a le code. */
+  watch(player: string, code: string): Promise<WatchedRoom>;
 }
 
 export interface ArbiterDeps {
@@ -88,7 +96,7 @@ const reply = (status: number, body: unknown): Response =>
 const refuse = (status: number, error: string): Response => reply(status, { error });
 
 /** La partie de cette salle, ou null tant qu'elle n'a pas commencé. */
-function duelOf(code: string, room: StoredRoom): OnlineDuel | null {
+function duelOf(code: string, room: Omit<StoredRoom, 'seat'>): OnlineDuel | null {
   const { boards, extensions, first, moves, end } = room;
   if (first === null || boards.host === null || boards.guest === null) return null;
   return OnlineDuel.replay({
@@ -161,6 +169,10 @@ async function answerTo(request: Request, { store, playerOf }: ArbiterDeps): Pro
 
   if (action === 'state') {
     return reply(200, { game: viewOf(code, await store.room(player, code)) });
+  }
+  if (action === 'watch') {
+    const room = await store.watch(player, code);
+    return reply(200, { game: duelOf(code, room)?.spectate(room.notes) ?? null });
   }
   if (action === 'board') {
     const board = parseBoard(body['board']);

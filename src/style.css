@@ -1,41 +1,12 @@
+/* Un seul thème, sombre. */
 :root {
-  --bg: #f5f6f8;
-  --surface: #ffffff;
-  --fg: #15181d;
-  --muted: #596171;
-  --line: #dde1e8;
-  --accent: #2a5fa8;
-  /* Réussite, erreur et bouton de danger plein : plus clairs la nuit. */
-  --good: #1e9e50;
-  --bad: #d33a2c;
-  --danger-solid: #d33a2c;
-  color-scheme: light;
-}
-
-/* Nuit : le réglage du système, sauf si le joueur a choisi « jour » (data-theme) ... */
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) {
-    --bg: #11141a;
-    --surface: #181c24;
-    --fg: #e8eaee;
-    --muted: #9aa3b2;
-    --line: #2a303b;
-    --accent: #7fb0ee;
-    --good: #5fd48c;
-    --bad: #ff8a7f;
-    --danger-solid: #c0392b;
-    color-scheme: dark;
-  }
-}
-
-/* ... ou le choix du joueur (bouton de la barre du haut). */
-:root[data-theme='dark'] {
   --bg: #11141a;
   --surface: #181c24;
   --fg: #e8eaee;
   --muted: #9aa3b2;
   --line: #2a303b;
   --accent: #7fb0ee;
+  /* Réussite, erreur et bouton de danger plein. */
   --good: #5fd48c;
   --bad: #ff8a7f;
   --danger-solid: #c0392b;
@@ -529,10 +500,6 @@ h2 {
   padding: 4px 12px;
 }
 
-.ink .ink-auto {
-  background: var(--fg);
-}
-
 /* Réserve des gemmes : même échelle que la grille ; une gemme glissée dépasse de son cadre. */
 .tray-svg {
   display: block;
@@ -647,6 +614,11 @@ button.submit-btn {
   stroke: #000;
   stroke-opacity: 0.6;
   stroke-width: 0.04;
+}
+
+.entry .dot.dot-black {
+  stroke: #c3c9d4;
+  stroke-opacity: 1;
 }
 
 .entry.is-selected rect,
@@ -799,6 +771,13 @@ button.submit-btn {
   stroke: #2b6fa8;
   stroke-opacity: 1;
   stroke-width: 0.1;
+}
+
+/* Corps noir : contour gris clair, sinon il se perd dans le fond sombre. */
+.gem-edge.gem-edge-black {
+  stroke: #c3c9d4;
+  stroke-opacity: 1;
+  stroke-width: 0.08;
 }
 
 .gem-g:focus-visible .gem-edge,
@@ -1608,6 +1587,16 @@ html.is-immersive body {
   }
 }
 
+/* Tir enregistré, en attente du tour du joueur : la même bulle, neutre. */
+.shot-bubble.is-waiting rect,
+.shot-bubble.is-waiting polygon {
+  fill: #5b6472;
+}
+
+.pending-ring.is-waiting {
+  stroke: #9aa3b2;
+}
+
 /* Cible du tir annoncé par la bulle : repère ou case entourés en vert. */
 .pending-ring {
   fill: none;
@@ -1957,8 +1946,8 @@ button.big {
   font-size: 0.85rem;
 }
 
-/* Bouton jour / nuit, à gauche des boutons de droite de la barre du haut. */
-.theme-btn {
+/* Bouton à pictogramme de la barre du haut (mode daltonien). */
+.colorblind-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1967,7 +1956,7 @@ button.big {
   padding: 0;
 }
 
-.theme-btn svg {
+.colorblind-btn svg {
   width: 20px;
   height: 20px;
   fill: none;
@@ -2354,6 +2343,70 @@ button.big {
 .presence.is-on {
   border-color: #1f8f4e;
   background: #1f8f4e;
+}
+
+/* QR code du lien d'une salle : sur téléphone seulement. */
+.room-qr {
+  display: none;
+  width: min(100%, 13rem);
+  height: auto;
+  border-radius: 8px;
+}
+
+@media (pointer: coarse) {
+  .room-qr {
+    display: block;
+  }
+}
+
+/* Curseur de l'adversaire sur « Votre plateau », avec son nom. */
+.foe-aim {
+  pointer-events: none;
+  transition: transform 0.2s linear;
+}
+
+.foe-aim.is-hidden {
+  display: none;
+}
+
+.foe-aim path {
+  fill: #fff;
+  stroke: #000;
+  stroke-width: 0.06;
+  stroke-linejoin: round;
+}
+
+.foe-aim text {
+  fill: #fff;
+  stroke: #000;
+  stroke-width: 0.16;
+  paint-order: stroke;
+  font-size: 0.62px;
+  font-weight: 700;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .foe-aim {
+    transition: none;
+  }
+}
+
+/* Spectateur : une feuille par joueur, côte à côte si la place le permet. */
+.watch-sheets {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  gap: 20px;
+}
+
+.watch-sheet {
+  min-width: 0;
+}
+
+.watch-history {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+  gap: 6px;
+  margin-top: 8px;
 }
 
 button .badge {

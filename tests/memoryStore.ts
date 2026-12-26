@@ -52,11 +52,14 @@ export function memoryStore(roomCode: string, first: Seat) {
       }
       return room(player, code);
     },
+    watch: async (_player, code) => ({ ...(await room('host', code)), notes }),
   };
+  /** Les notes enregistrées par les joueurs. */
+  const notes: Record<Seat, unknown> = { host: null, guest: null };
   /** Le forfait est prononcé par la base : l'arbitre le lit. */
   const forfeit = (winner: Seat): void => {
     end = { reason: 'forfeit', winner };
     result = winner;
   };
-  return { store, saved, moves, answers, forfeit, result: () => result };
+  return { store, notes, saved, moves, answers, forfeit, result: () => result };
 }

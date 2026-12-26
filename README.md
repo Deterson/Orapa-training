@@ -48,7 +48,7 @@ Une fois le site relié à un projet Supabase ([`docs/backend.md`](docs/backend.
 
 - **Duel contre l'IA** : cachez vos gemmes et cherchez celles de la machine pendant qu'elle cherche les vôtres (trois niveaux).
 - **Duel en ligne** (avec Supabase) : invitez un autre joueur par un lien, sans compte obligatoire. Un arbitre sur le serveur
-  garde les deux plateaux ; chacun joue quand il veut.
+  garde les deux plateaux ; chacun joue quand il veut, et d'autres peuvent regarder.
 - **Mode daltonien** : palette et motifs adaptés.
 
 La suite est dans [`docs/roadmap.md`](docs/roadmap.md).

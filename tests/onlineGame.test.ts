@@ -11,7 +11,7 @@ import { type Room, createRoomsService } from '../src/backend/rooms';
 import { ENTRY_POINTS } from '../src/game/board';
 import type { Placement } from '../src/game/gems';
 import { generateMine } from '../src/game/generate';
-import type { Move, Seat } from '../src/game/onlineDuel';
+import { type Move, type Seat, parseSpectatorView } from '../src/game/onlineDuel';
 import { isRecord } from '../src/game/save';
 import { memoryStore } from './memoryStore';
 
@@ -147,6 +147,74 @@ function openGame(first: Seat) {
     stop: () => SEATS.forEach((seat) => players[seat].stop()),
   };
 }
+
+describe('spectateur', () => {
+  it('voit les questions, les réponses et les notes ; les gemmes seulement à la fin', async () => {
+    const base = memoryStore(CODE, 'host');
+    const arbiter = createArbiter({
+      store: base.store,
+      playerOf: (token) => Promise.resolve(token),
+    });
+    const received: string[] = [];
+    const send = async (who: string, body: Record<string, unknown>) => {
+      const response = await arbiter(
+        new Request('https://arbitre.test', {
+          method: 'POST',
+          headers: { authorization: `Bearer ${who}` },
+          body: JSON.stringify({ code: CODE, ...body }),
+        }),
+      );
+      const text = await response.text();
+      if (who === 'spectateur') received.push(text);
+      return { status: response.status, ...(JSON.parse(text) as { game: unknown }) };
+    };
+    const watch = async () => (await send('spectateur', { action: 'watch' })).game;
+    const poses = () => received.flatMap((text) => posesIn(JSON.parse(text)));
+
+    expect(await watch()).toBeNull();
+    for (const seat of SEATS) await send(seat, { action: 'board', board: boards[seat] });
+    // Il ne joue pas, et ne lit pas la partie comme un joueur.
+    expect((await send('spectateur', { action: 'state' })).status).toBe(404);
+    const play = (seat: Seat, n: number, move: Move) => send(seat, { action: 'play', n, move });
+    expect((await play('spectateur' as Seat, 1, { kind: 'fire', target: 'A' })).status).toBe(404);
+
+    await play('host', 1, { kind: 'fire', target: 'A' });
+    await play('guest', 2, { kind: 'probe', target: 'E4' });
+    base.notes['host'] = { marks: { B2: 'empty' }, strokes: [] };
+    base.notes['guest'] = { marks: { '"><script>': 'empty' }, strokes: [] };
+    const view = parseSpectatorView(await watch());
+    expect(view).toMatchObject({
+      moves: 2,
+      turn: 'host',
+      result: null,
+      reveal: null,
+      sheets: {
+        host: { shots: [{ n: 1, entry: 'A' }], probes: [], notes: { marks: { B2: 'empty' } } },
+        // Des notes illisibles sont ignorées.
+        guest: { shots: [], probes: [{ n: 1, cell: 'E4' }], notes: { marks: {}, strokes: [] } },
+      },
+    });
+
+    // Une proposition juste du premier : l'autre a un dernier tour, et rien n'est encore montré.
+    await play('host', 3, { kind: 'propose', guess: boards.guest });
+    expect(parseSpectatorView(await watch())).toMatchObject({ lastTurn: true, turn: 'guest' });
+    expect(poses()).toEqual([]);
+
+    const wrong = generateMine('partie-autre').placements;
+    await play('guest', 4, { kind: 'propose', guess: wrong });
+    const end = parseSpectatorView(await watch());
+    expect(end).toMatchObject({ turn: null, result: 'host', ending: null });
+    expect(end?.reveal).toEqual({
+      host: { board: boards.host, guess: boards.guest },
+      guest: { board: boards.guest, guess: wrong },
+    });
+  });
+
+  it('une vue abîmée est refusée', () => {
+    expect(parseSpectatorView(null)).toBeNull();
+    expect(parseSpectatorView({ moves: 1, sheets: {} })).toBeNull();
+  });
+});
 
 describe('partie en ligne entre deux clients', () => {
   it('jusqu’à l’égalité : le plateau adverse n’arrive qu’avec la fin', async () => {

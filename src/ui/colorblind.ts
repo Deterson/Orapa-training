@@ -1,5 +1,5 @@
 /**
- * Mode daltonien : option de l'interface, mémorisée dans le navigateur (comme le thème jour / nuit). Active
+ * Mode daltonien : option de l'interface, mémorisée dans le navigateur. Active
  * une palette adaptée (voir `palette.ts`), des motifs sur les gemmes et des lettres sur les pastilles ; les
  * règles du jeu ne changent pas. Tout accès au stockage est protégé : sans lui, le choix vaut pour la visite.
  */

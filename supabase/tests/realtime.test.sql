@@ -1,5 +1,5 @@
--- Temps réel : la base prévient les deux joueurs d'une salle, sans rien dire de la partie ; personne d'autre
--- n'écoute le canal, et un joueur n'y envoie que sa présence.
+-- Temps réel : la base prévient qu'une salle a changé, sans rien dire de la partie. Qui a le lien écoute le canal
+-- (joueurs, spectateurs) ; un joueur n'y envoie que sa présence, un spectateur rien.
 
 begin;
 
@@ -36,7 +36,7 @@ select tt.expect(count(*), 4, 'signaux vides sur le bon canal') from realtime.me
   where topic = 'room:' || current_setting('tt.code') and private and extension = 'broadcast'
     and event = 'changed' and payload = '{}';
 
--- Les deux joueurs écoutent leur canal ; C et un canal inconnu, rien.
+-- Les joueurs et C, qui a le lien, écoutent ce canal ; pas un canal inconnu.
 select set_config('realtime.topic', 'room:' || current_setting('tt.code'), true) <> '' as topic \gset
 select tt.as_user('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa');
 select tt.expect(count(*), 4, 'A écoute') from realtime.messages;
@@ -48,7 +48,11 @@ select tt.must_fail(
      values (current_setting('realtime.topic'), 'broadcast', 'changed')$q$,
   '42501', 'B n''envoie pas de signal');
 select tt.as_user('cccccccc-cccc-cccc-cccc-cccccccccccc');
-select tt.expect(count(*), 0, 'C n''écoute pas') from realtime.messages;
+select tt.expect(count(*), 5, 'C écoute') from realtime.messages;
+select tt.must_fail(
+  $q$insert into realtime.messages (topic, extension, event)
+     values (current_setting('realtime.topic'), 'broadcast', 'changed')$q$,
+  '42501', 'C n''envoie pas de signal');
 select tt.must_fail(
   $q$insert into realtime.messages (topic, extension) values (current_setting('realtime.topic'), 'presence')$q$,
   '42501', 'C n''annonce pas sa présence');

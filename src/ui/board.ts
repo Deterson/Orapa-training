@@ -30,6 +30,15 @@ export interface ShotMarks {
 /** Tir ou sonde en attente d'un second clic, annoncé par une bulle. */
 export type Pending = { kind: 'fire'; label: string } | { kind: 'probe'; cell: string };
 
+/**
+ * La bulle et sa cible. `fire` : le second clic tire ; `prefire` : ce n'est pas le tour du joueur, le second clic
+ * enregistre le tir ; `waiting` : tir enregistré, il partira au tour du joueur.
+ */
+export interface Bubble {
+  target: Pending;
+  mode: 'fire' | 'prefire' | 'waiting';
+}
+
 /** Marge autour de la grille pour les repères, en cases. */
 export const BOARD_MARGIN = 1.1;
 
@@ -46,6 +55,26 @@ export function labelCenter(entry: EntryPoint): [number, number] {
     case 'right':
       return [GRID_COLS + 0.5, middle];
   }
+}
+
+/** Centre d'un repère (« E ») ou d'une case (« E4 ») ; null si ce n'est ni l'un ni l'autre. */
+export function targetCenter(target: string): [number, number] | null {
+  const entry = ENTRY_POINTS.find((candidate) => candidate.label === target);
+  if (entry) return labelCenter(entry);
+  const cell = parseCell(target);
+  return cell && [cell.col + 0.5, cell.row + 0.5];
+}
+
+/** Le repère ou la case sous ce point de la grille ; null ailleurs (coins, réserve de gemmes). */
+export function targetAt([x, y]: readonly [number, number]): string | null {
+  if (x >= 0 && x < GRID_COLS && y >= 0 && y < GRID_ROWS) {
+    return cellLabel({ row: Math.floor(y), col: Math.floor(x) });
+  }
+  const entry = ENTRY_POINTS.find((candidate) => {
+    const [cx, cy] = labelCenter(candidate);
+    return Math.abs(x - cx) <= 0.5 && Math.abs(y - cy) <= 0.5;
+  });
+  return entry?.label ?? null;
 }
 
 export function gridLinesSvg(): string {
@@ -107,7 +136,7 @@ export function entryLabelsSvg(
         const fill = RAY_COLOR[to.color];
         dot = popped(
           to.n,
-          `<g><title>${colorSumLabel(to.color)}</title><circle class="dot" cx="${dx}" cy="${dy}" r="0.24" fill="${fill}"/><text class="dot-text" x="${dx}" y="${dy}" fill="${readableOn(fill)}">${to.n}</text></g>`,
+          `<g><title>${colorSumLabel(to.color)}</title><circle class="dot${to.color === 'black' ? ' dot-black' : ''}" cx="${dx}" cy="${dy}" r="0.24" fill="${fill}"/><text class="dot-text" x="${dx}" y="${dy}" fill="${readableOn(fill)}">${to.n}</text></g>`,
           true,
         );
       }
@@ -165,7 +194,7 @@ export function probeMarksSvg(
         return `${ring}<circle class="probe-nothing${pop}" cx="${cx}" cy="${cy}" r="0.17"><title>Case ${probe.cell} : rien</title></circle>`;
       }
       if (probe.content === 'black') {
-        return `${ring}<g class="probe-gem probe-lost${pop}"><rect x="${cell.col + 0.12}" y="${cell.row + 0.12}" width="0.76" height="0.76" rx="0.1" fill="${GEM_FILL.black}"/>${lostSignalSvg(cx, cy, 0.62)}<title>Case ${probe.cell} : signal perdu</title></g>`;
+        return `${ring}<g class="probe-gem probe-lost${pop}"><rect x="${cell.col + 0.12}" y="${cell.row + 0.12}" width="0.76" height="0.76" rx="0.1" fill="${GEM_FILL.black}" stroke="#c3c9d4" stroke-width="0.06"/>${lostSignalSvg(cx, cy, 0.62)}<title>Case ${probe.cell} : signal perdu</title></g>`;
       }
       return `${ring}<g class="probe-gem${pop}"><rect x="${cell.col + 0.18}" y="${cell.row + 0.18}" width="0.64" height="0.64" rx="0.1" fill="${GEM_FILL[probe.content]}"${probe.content === 'clear' ? ` fill-opacity="${CLEAR_FILL_OPACITY}" stroke="#2b6fa8" stroke-width="0.06"` : ''}/><text x="${cx}" y="${cy + 0.02}">${PAINT_LETTER[probe.content]}</text><title>Case ${probe.cell} : gemme ${GEM_PAINT_LABELS[probe.content]}</title></g>`;
     })
@@ -182,15 +211,17 @@ function finePointer(): boolean {
 }
 
 /**
- * Bulle verte « Tirer en E ? » / « Tirer en E4 ? » : le premier clic sur un repère ou une case l'affiche et
+ * Bulle « Tirer en E ? » / « Tirer en E4 ? » (verte ; neutre pour un tir enregistré) : le premier clic sur un repère ou une case l'affiche et
  * entoure en vert la cible ; le second effectue le tir. La bulle se pose au-dessus de la cible, la queue
  * pointée vers elle (au-dessous pour les repères du haut et la première ligne, faute de place), plus petite
  * à la souris. Elle laisse passer le pointeur : le second clic tombe sur le repère ou la case.
  */
-export function bubbleSvg(pending: Pending | null): string {
-  if (!pending) return '';
-  const text =
-    pending.kind === 'fire' ? t.bubble.fire(pending.label) : t.bubble.probe(pending.cell);
+export function bubbleSvg(bubble: Bubble | null): string {
+  if (!bubble) return '';
+  const { target: pending, mode } = bubble;
+  const label = pending.kind === 'fire' ? pending.label : pending.cell;
+  const text = mode === 'waiting' ? t.bubble.waiting : t.bubble[mode](label);
+  const state = mode === 'waiting' ? ' is-waiting' : '';
   const scale = finePointer() ? 0.72 : 1;
   const width = (0.3 * text.length + 0.7) * scale;
   const height = 0.95 * scale;
@@ -210,12 +241,12 @@ export function bubbleSvg(pending: Pending | null): string {
     const [x, y] = labelCenter(entry);
     [tx, top, bottom] = [x, y - 0.45, y + 0.45];
     belowOnly = entry.side === 'top';
-    ring = `<rect class="pending-ring" x="${x - 0.52}" y="${y - 0.52}" width="1.04" height="1.04" rx="0.26"/>`;
+    ring = `<rect class="pending-ring${state}" x="${x - 0.52}" y="${y - 0.52}" width="1.04" height="1.04" rx="0.26"/>`;
   } else {
     const cell = parseCell(pending.cell);
     if (cell === null) return '';
     [tx, top, bottom] = [cell.col + 0.5, cell.row, cell.row + 1];
-    ring = `<rect class="pending-ring" x="${cell.col + 0.05}" y="${cell.row + 0.05}" width="0.9" height="0.9" rx="0.12"/>`;
+    ring = `<rect class="pending-ring${state}" x="${cell.col + 0.05}" y="${cell.row + 0.05}" width="0.9" height="0.9" rx="0.12"/>`;
   }
   // Au-dessus de la cible si la bulle tient dans le cadre, sinon au-dessous.
   const aboveY = top - 0.03 - tail - height;
@@ -227,7 +258,7 @@ export function bubbleSvg(pending: Pending | null): string {
   const tip = above ? top - 0.03 : bottom + 0.03;
   const points = `${tx - half},${base} ${tx + half},${base} ${tx},${tip}`;
   const side = above ? 'bottom' : 'top';
-  return `${ring}<g class="shot-bubble from-${side}" role="status" aria-label="${text}"><rect x="${x0}" y="${y0}" width="${width}" height="${height}" rx="${0.3 * scale}"/><polygon points="${points}"/><text x="${x0 + width / 2}" y="${y0 + height / 2 + 0.02}" style="font-size:${0.48 * scale}px">${text}</text></g>`;
+  return `${ring}<g class="shot-bubble from-${side}${state}" role="status" aria-label="${text}"><rect x="${x0}" y="${y0}" width="${width}" height="${height}" rx="${0.3 * scale}"/><polygon points="${points}"/><text x="${x0 + width / 2}" y="${y0 + height / 2 + 0.02}" style="font-size:${0.48 * scale}px">${text}</text></g>`;
 }
 
 export function probeTargetsSvg(): string {

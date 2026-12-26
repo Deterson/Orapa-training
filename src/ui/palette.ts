@@ -41,7 +41,6 @@ import type { CellMark, Ink } from '../game/notes';
 
 /** Couleur de l'encre du crayon (palette normale). */
 const INK_COLOR_NORMAL: Record<Ink, string> = {
-  // S'adapte au thème : sombre en clair, clair en sombre.
   ink: 'var(--fg)',
   black: '#000000',
   red: '#d33a2c',
@@ -100,7 +99,7 @@ export const RAY_COLOR: Record<ResultColor, string> = { ...RAY_COLOR_NORMAL };
 export const INK_COLOR: Record<Ink, string> = { ...INK_COLOR_NORMAL };
 
 export const INK_LABEL: Record<Ink, string> = {
-  ink: 'auto',
+  ink: 'blanche',
   black: 'noir',
   red: 'rouge',
   yellow: 'jaune',
@@ -243,7 +242,8 @@ export function gemPolygons(polygon: Polygon, color: GemPaint, className = '', t
       ? `<polygon class="gem-pattern" points="${points}" fill="url(#${pattern})" pointer-events="none"/>`
       : '';
   // Trois calques : le fond, le quadrillage, puis la bordure par-dessus (elle ne passe pas sous le quadrillage).
-  const edge = `<polygon class="gem-edge${hollow ? ' gem-edge-clear' : ''}" points="${points}" fill="none"/>`;
+  const edgeClass = hollow ? ' gem-edge-clear' : color === 'black' ? ' gem-edge-black' : '';
+  const edge = `<polygon class="gem-edge${edgeClass}" points="${points}" fill="none"/>`;
   return `<polygon${cls} points="${points}" fill="${GEM_FILL[color]}"${opacity}>${label}</polygon>${hatch}${grid}${edge}`;
 }
 

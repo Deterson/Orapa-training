@@ -6,6 +6,7 @@
 import type { Placement } from '../game/gems';
 import type { Move, OnlineView } from '../game/onlineDuel';
 import type { LiveService } from './live';
+import { createPoller } from './poller';
 import type { Room, RoomsService } from './rooms';
 
 export interface RoomSnapshot {
@@ -29,17 +30,12 @@ export interface RoomSync {
 
 export interface RoomSyncOptions {
   rooms: Pick<RoomsService, 'state' | 'game' | 'submitBoard' | 'play' | 'resign'>;
-  live: LiveService;
+  live: Pick<LiveService, 'watch'>;
   room: Room;
   onChange(snapshot: RoomSnapshot): void;
   /** Page affichée ; cachée, elle ne relit rien. */
   visible?: () => boolean;
 }
-
-/** Sans canal temps réel, la salle est relue à cet intervalle (ms). */
-export const OFFLINE_REFRESH_MS = 3_000;
-/** Avec lui, seulement par sécurité. */
-export const ONLINE_REFRESH_MS = 30_000;
 
 function latestRoom(before: Room, after: Room): Room {
   return {
@@ -55,15 +51,10 @@ export function createRoomSync({
   live,
   room,
   onChange,
-  visible = () => document.visibilityState !== 'hidden',
+  visible,
 }: RoomSyncOptions): RoomSync {
   let current: RoomSnapshot = { room, game: null, opponentOnline: false };
   let stopped = false;
-  let connected = false;
-  let wasHidden = false;
-  let lastRefresh = Date.now();
-  let running: Promise<void> | null = null;
-  let again = false;
 
   const update = (next: RoomSnapshot): void => {
     if (stopped || JSON.stringify(next) === JSON.stringify(current)) return;
@@ -91,39 +82,14 @@ export function createRoomSync({
     }
   };
 
-  const refresh = (): Promise<void> => {
-    // Un signal pendant une lecture : elle a pu partir trop tôt, on relit une fois après elle.
-    again = true;
-    running ??= (async () => {
-      while (again && !stopped) {
-        again = false;
-        lastRefresh = Date.now();
-        try {
-          await read();
-        } catch {
-          // Coupure passagère : la prochaine lecture réessaie.
-        }
-      }
-      running = null;
-    })();
-    return running;
-  };
-
-  const timer = setInterval(() => {
-    if (!visible()) {
-      wasHidden = true;
-      return;
-    }
-    const delay = connected && !wasHidden ? ONLINE_REFRESH_MS : 0;
-    wasHidden = false;
-    if (Date.now() - lastRefresh >= delay) void refresh();
-  }, OFFLINE_REFRESH_MS);
+  const poller = createPoller({ read, visible });
+  const refresh = poller.refresh;
 
   const unwatch = live.watch(room.code, room.seat, {
     changed: () => void refresh(),
     opponent: (opponentOnline) => update({ ...current, opponentOnline }),
     connected: (ok) => {
-      connected = ok;
+      poller.connected(ok);
       // Sans canal, on ne sait plus si l'adversaire est là.
       if (!ok) update({ ...current, opponentOnline: false });
     },
@@ -162,7 +128,7 @@ export function createRoomSync({
     },
     stop() {
       stopped = true;
-      clearInterval(timer);
+      poller.stop();
       unwatch();
     },
   };

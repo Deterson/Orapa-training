@@ -5,7 +5,15 @@
  */
 import type { Extensions, Placement } from '../game/gems';
 import { extensionsCode, extensionsFromCode } from '../game/record';
-import { type Move, type OnlineView, type Seat, parseOnlineView } from '../game/onlineDuel';
+import type { Notes } from '../game/notes';
+import {
+  type Move,
+  type OnlineView,
+  type Seat,
+  type SpectatorView,
+  parseOnlineView,
+  parseSpectatorView,
+} from '../game/onlineDuel';
 import { isRecord, parsePlacement } from '../game/save';
 
 /** Une salle, telle que ce joueur la voit. */
@@ -24,6 +32,18 @@ export interface Room {
   myTurn: boolean;
   /** Issue de la partie, pour lui ; null tant qu'elle n'est pas finie. */
   result: 'won' | 'lost' | 'draw' | null;
+}
+
+/** Une salle vue par quelqu'un qui a le lien, sans y entrer. */
+export interface RoomLook {
+  code: string;
+  extensions: Extensions;
+  /** Sa place, s'il est l'un des deux joueurs. */
+  seat: Seat | null;
+  /** Il manque un joueur. */
+  free: boolean;
+  /** Plateaux validés. */
+  ready: Record<Seat, boolean>;
 }
 
 /**
@@ -55,6 +75,12 @@ export interface RoomsService {
   play(code: string, n: number, move: Move): Promise<OnlineView>;
   /** Abandonne la partie : l'adversaire gagne. Sans effet si elle est déjà finie. */
   resign(code: string): Promise<OnlineView>;
+  /** Regarde une salle sans y entrer. */
+  look(code: string): Promise<RoomLook>;
+  /** La partie pour un spectateur ; null tant qu'elle n'a pas commencé. */
+  watch(code: string): Promise<SpectatorView | null>;
+  /** Enregistre ses notes, pour les spectateurs. */
+  saveSheet(code: string, notes: Notes): Promise<void>;
   /** Ses salles : les parties en cours d'abord, puis les plus récemment jouées. */
   mine(): Promise<Room[]>;
 }
@@ -131,6 +157,24 @@ export function parseRoom(value: unknown): Room | null {
   };
 }
 
+export function parseLook(value: unknown): RoomLook | null {
+  if (!isRecord(value)) return null;
+  const { code, extensions, seat, free, hostReady, guestReady } = value;
+  if (typeof code !== 'string' || !ROOM_CODE.test(code) || typeof extensions !== 'string') {
+    return null;
+  }
+  if (seat !== null && seat !== 'host' && seat !== 'guest') return null;
+  if (typeof free !== 'boolean') return null;
+  if (typeof hostReady !== 'boolean' || typeof guestReady !== 'boolean') return null;
+  return {
+    code,
+    extensions: extensionsFromCode(extensions),
+    seat,
+    free,
+    ready: { host: hostReady, guest: guestReady },
+  };
+}
+
 export function createRoomsService(client: RoomsClientLike): RoomsService {
   const call = async (fn: string, args?: Record<string, unknown>): Promise<unknown> => {
     let result: RpcResult;
@@ -181,6 +225,21 @@ export function createRoomsService(client: RoomsClientLike): RoomsService {
     },
     play: async (code, n, move) => gameFrom(await arbiter({ action: 'play', code, n, move })),
     resign: async (code) => gameFrom(await arbiter({ action: 'resign', code })),
+    look: async (code) => {
+      const look = parseLook(await call('look_room', { p_code: code }));
+      if (look === null) throw new RoomError('failed', 'Salle illisible');
+      return look;
+    },
+    watch: async (code) => {
+      const data = await arbiter({ action: 'watch', code });
+      if (data === null) return null;
+      const game = parseSpectatorView(data);
+      if (game === null) throw new RoomError('failed', 'Partie illisible');
+      return game;
+    },
+    saveSheet: async (code, notes) => {
+      await call('save_sheet', { p_code: code, p_notes: notes });
+    },
     mine: async () => {
       const data = await call('my_rooms');
       const rows = Array.isArray(data) ? (data as unknown[]) : [];

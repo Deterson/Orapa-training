@@ -8,7 +8,7 @@ import type { Ink, Notes } from '../game/notes';
 import type { ProbeRecord, ShotRecord } from '../game/session';
 import { type Solution, type SolutionIssue, gemsOf } from '../game/solution';
 import {
-  type Pending,
+  type Bubble,
   boardFrame,
   bubbleSvg,
   entryLabelsSvg,
@@ -33,8 +33,8 @@ export interface ImmersiveView {
   ink: Ink;
   /** Partie terminée : plus de tirs ni de sondes. */
   finished: boolean;
-  /** Tir ou sonde annoncé par la bulle verte, qui part au second clic. */
-  pending: Pending | null;
+  /** Tir ou sonde annoncé (il part au second clic), ou enregistré en attendant son tour. */
+  bubble: Bubble | null;
   /** Dernier tir et dernière case sondée : leurs marques apparaissent en s'animant. */
   fresh: { shot: number | null; probe: string | null };
 }
@@ -61,7 +61,7 @@ export function immersiveBoardSvg(view: ImmersiveView): string {
     probeMarksSvg(view.probes, view.fresh.probe),
     entryLabelsSvg({ shots: view.shots, selected: null, fresh: view.fresh.shot }),
     gemButtonsSvg(view),
-    bubbleSvg(view.pending),
+    bubbleSvg(view.bubble),
   ].join('');
   return boardFrame(
     'Plateau plein écran : tirez depuis les bords, sondez les cases, déplacez les gemmes, dessinez',

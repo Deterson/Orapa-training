@@ -11,7 +11,8 @@ import { type Camp, Duel, type DuelStatus, isValidBoard } from './duel';
 import { type Extensions, type Placement, gemsFor } from './gems';
 import { ABSORBED } from './laser';
 import type { ProbeContent } from './probe';
-import { isInt, isRecord, parsePlacement } from './save';
+import { type Notes, emptyNotes } from './notes';
+import { isInt, isRecord, parseNotes, parsePlacement } from './save';
 import type { ProbeRecord, ShotRecord } from './session';
 
 /** Place dans la salle : celui qui l'a créée, celui qui l'a rejointe. */
@@ -73,6 +74,25 @@ export interface OnlineView {
   guess: readonly Placement[] | null;
   /** Le plateau adverse et la proposition de l'adversaire : une fois la partie finie seulement. */
   reveal: { board: readonly Placement[]; guess: readonly Placement[] | null } | null;
+}
+
+/** La feuille d'un joueur : ses questions, leurs réponses et ses notes. */
+export interface Sheet extends Questions {
+  notes: Notes;
+}
+
+/** La partie telle qu'un spectateur la voit : les feuilles des deux joueurs, sans leurs gemmes. */
+export interface SpectatorView {
+  moves: number;
+  /** Qui doit jouer ; null une fois la partie finie. */
+  turn: Seat | null;
+  /** L'un des deux a trouvé : l'autre ne peut plus que proposer. */
+  lastTurn: boolean;
+  result: Seat | 'draw' | null;
+  ending: Ending | null;
+  sheets: Record<Seat, Sheet>;
+  /** Les plateaux et les propositions : une fois la partie finie seulement. */
+  reveal: Record<Seat, { board: readonly Placement[]; guess: readonly Placement[] | null }> | null;
 }
 
 /** `invalid` : le coup lui-même est mal formé ; les autres : il n'est pas jouable maintenant. */
@@ -202,13 +222,37 @@ export class OnlineDuel {
     return guess;
   }
 
+  #questions(seat: Seat): Questions {
+    const { shots, probes } = this.#duel.knowledge(CAMP[seat]);
+    return { shots, probes };
+  }
+
+  /** Ce que voit un spectateur ; `notes` : les notes de chaque joueur, telles qu'enregistrées. */
+  spectate(notes: Readonly<Record<Seat, unknown>>): SpectatorView {
+    const duel = this.#duel;
+    const { result, over } = this;
+    const sheet = (seat: Seat): Sheet => ({
+      ...this.#questions(seat),
+      notes: parseNotes(notes[seat]) ?? emptyNotes(),
+    });
+    const shown = (seat: Seat) => ({
+      board: this.#game.boards[seat],
+      guess: this.#guessOf(seat),
+    });
+    return {
+      moves: this.#moves.length,
+      turn: over ? null : duel.turn === CAMP.host ? 'host' : 'guest',
+      lastTurn: duel.lastTurnOf !== null,
+      result,
+      ending: this.#game.end?.reason ?? null,
+      sheets: { host: sheet('host'), guest: sheet('guest') },
+      reveal: over ? { host: shown('host'), guest: shown('guest') } : null,
+    };
+  }
+
   view(seat: Seat): OnlineView {
     const duel = this.#duel;
     const opponent = otherSeat(seat);
-    const questions = (side: Seat): Questions => {
-      const { shots, probes } = duel.knowledge(CAMP[side]);
-      return { shots, probes };
-    };
     const { result, over } = this;
     return {
       moves: this.#moves.length,
@@ -223,8 +267,8 @@ export class OnlineDuel {
             : 'lost',
       ending: this.#game.end?.reason ?? null,
       board: this.#game.boards[seat],
-      mine: questions(seat),
-      theirs: questions(opponent),
+      mine: this.#questions(seat),
+      theirs: this.#questions(opponent),
       guess: this.#guessOf(seat),
       reveal: over ? { board: this.#game.boards[opponent], guess: this.#guessOf(opponent) } : null,
     };
@@ -274,6 +318,45 @@ function parseQuestions(value: unknown): Questions | null {
   return shots && probes && { shots, probes };
 }
 
+const isSeatOrNull = (value: unknown): value is Seat | null =>
+  value === null || value === 'host' || value === 'guest';
+
+const isResult = (value: unknown): value is Seat | 'draw' | null =>
+  value === 'draw' || isSeatOrNull(value);
+
+const isEnding = (value: unknown): value is Ending | null =>
+  value === null || value === 'resigned' || value === 'forfeit';
+
+/** Un plateau révélé et la proposition de son joueur. */
+function parseShown(value: unknown): { board: Placement[]; guess: Placement[] | null } | null {
+  if (!isRecord(value)) return null;
+  const board = parseBoard(value['board']);
+  const guess = value['guess'] === null ? null : parseBoard(value['guess']);
+  return board && (guess || value['guess'] === null) ? { board, guess } : null;
+}
+
+function parseSheet(value: unknown): Sheet | null {
+  const questions = parseQuestions(value);
+  const notes = isRecord(value) ? parseNotes(value['notes']) : null;
+  return questions && notes && { ...questions, notes };
+}
+
+/** Lit la partie envoyée à un spectateur ; null si elle est illisible. */
+export function parseSpectatorView(value: unknown): SpectatorView | null {
+  if (!isRecord(value) || !isRecord(value['sheets'])) return null;
+  const { moves, turn, lastTurn, result, ending, sheets, reveal } = value;
+  if (!isInt(moves) || typeof lastTurn !== 'boolean' || !isEnding(ending)) return null;
+  if (!isSeatOrNull(turn)) return null;
+  if (!isResult(result)) return null;
+  const [host, guest] = [parseSheet(sheets['host']), parseSheet(sheets['guest'])];
+  if (!host || !guest) return null;
+  const view = { moves, turn, lastTurn, result, ending, sheets: { host, guest } };
+  if (reveal === null) return { ...view, reveal: null };
+  if (!isRecord(reveal)) return null;
+  const [hostShown, guestShown] = [parseShown(reveal['host']), parseShown(reveal['guest'])];
+  return hostShown && guestShown && { ...view, reveal: { host: hostShown, guest: guestShown } };
+}
+
 /** Lit la réponse de l'arbitre, côté site ; null si elle est illisible. */
 export function parseOnlineView(value: unknown): OnlineView | null {
   if (!isRecord(value)) return null;
@@ -284,9 +367,9 @@ export function parseOnlineView(value: unknown): OnlineView | null {
   const theirs = parseQuestions(value['theirs']);
   if (!isInt(moves) || typeof first !== 'boolean' || typeof myTurn !== 'boolean') return null;
   if (typeof lastTurn !== 'boolean' || !status || !board || !mine || !theirs) return null;
-  if (ending !== null && ending !== 'resigned' && ending !== 'forfeit') return null;
+  if (!isEnding(ending)) return null;
   const played = { moves, first, myTurn, lastTurn, status, board, mine, theirs };
-  const view = { ...played, ending: ending as Ending | null };
+  const view = { ...played, ending };
 
   const ownGuess = guess === null ? null : parseBoard(guess);
   if (guess !== null && ownGuess === null) return null;

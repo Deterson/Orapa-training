@@ -154,6 +154,7 @@ describe('brouillons des salles', () => {
   const draft = (seat: Seat) => ({
     solution: solutionFromPlacements(boards[seat]),
     notes: emptyNotes(),
+    queued: null,
   });
 
   it('garde une salle à part de l’autre, et le plateau à part de la recherche', () => {
@@ -161,12 +162,28 @@ describe('brouillons des salles', () => {
     const drafts = createRoomDrafts(storage);
     drafts.save('a', 'board', draft('host'));
     drafts.save('b', 'play', draft('guest'));
+    drafts.save('salle-pretir', 'play', {
+      ...draft('host'),
+      queued: { kind: 'probe', cell: 'B4' },
+    });
     const again = createRoomDrafts(storage);
+    expect(again.load('salle-pretir', 'play', BASE_GEM_IDS)?.queued).toEqual({
+      kind: 'probe',
+      cell: 'B4',
+    });
     expect(again.load('a', 'board', BASE_GEM_IDS)).toEqual(draft('host'));
     expect(again.load('b', 'play', BASE_GEM_IDS)).toEqual(draft('guest'));
     // Le plateau du joueur ne doit pas réapparaître comme sa proposition.
     expect(again.load('a', 'play', BASE_GEM_IDS)).toBeNull();
     expect(again.load('c', 'play', BASE_GEM_IDS)).toBeNull();
+  });
+
+  it('oublie un coup enregistré illisible', () => {
+    const storage = memory();
+    for (const queued of [{ kind: 'fire', label: 'ZZ' }, { kind: 'autre' }, 'x']) {
+      createRoomDrafts(storage).save('a', 'play', { ...draft('host'), queued: queued as never });
+      expect(createRoomDrafts(storage).load('a', 'play', BASE_GEM_IDS)?.queued).toBeNull();
+    }
   });
 
   it('un onglet au repos n’efface pas ce qu’un autre a posé', () => {

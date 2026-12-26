@@ -11,6 +11,7 @@ import type { OnlineView } from '../game/onlineDuel';
 import { ownBoardSvg } from './duelPanel';
 import { formatDate } from './format';
 import { escapeHtml } from './html';
+import { roomQrHtml } from './roomQr';
 import { t } from './strings';
 
 export interface RoomsModel {
@@ -23,7 +24,7 @@ export interface RoomsModel {
   notice: string;
 }
 
-function extensionsText(extensions: Readonly<Extensions>): string {
+export function extensionsText(extensions: Readonly<Extensions>): string {
   const names = [
     extensions.diamond ? t.extensions.diamond : '',
     extensions.blackBody ? t.extensions.blackBody : '',
@@ -118,7 +119,7 @@ export function roomBarHtml({ link, copied, ...snapshot }: RoomBarModel): string
   const { room } = snapshot;
   const invite = room.opponentJoined
     ? ''
-    : `<div class="code-row room-link"><label class="code-label">${t.online.link}<input type="text" id="room-link" readonly value="${escapeHtml(link)}" /></label><button type="button" class="ghost" data-action="copy-room-link">${copied ? t.duel.copied : t.duel.copy}</button></div>`;
+    : `<div class="code-row room-link"><label class="code-label">${t.online.link}<input type="text" id="room-link" readonly value="${escapeHtml(link)}" /></label><button type="button" class="ghost" data-action="copy-room-link">${copied ? t.duel.copied : t.duel.copy}</button></div>${roomQrHtml(link)}`;
   return `<div class="room-bar">${invite}<span class="ext-chip" title="Extensions">${extensionsText(room.extensions)}</span><span role="status">${opponentChip(snapshot)}</span></div>`;
 }
 

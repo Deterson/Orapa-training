@@ -5,7 +5,7 @@ Gameology ; édition française Miraludo). Le site génère une « mine » aléa
 gemmes cachées) et le joueur doit la reconstituer par déduction, en tirant des lasers, en
 prenant des notes et en plaçant ses propres gemmes, puis en soumettant sa solution.
 
-> Statut : **v4 terminée côté code (v4.0.0), mise en ligne à faire** : duel en ligne entre deux joueurs (voir « Duel en ligne ») ; **v1 livrée (v1.0.0)** ; **v3 livrée (v3.0.0)** : duel contre une IA à trois niveaux, éditeur de plateau, mode daltonien (voir « Duel contre l'IA ») ; **v2 livrée et en service (v2.0.0)** : connexion Google,
+> Statut : **v4 livrée et en service (v4.0.1)** : duel en ligne entre deux joueurs (voir « Duel en ligne ») ; **v4.1.0 prête, à mettre en ligne** (thème sombre seul, pré-tir, spectateurs, curseur de l'adversaire) ; **v1 livrée (v1.0.0)** ; **v3 livrée (v3.0.0)** : duel contre une IA à trois niveaux, éditeur de plateau, mode daltonien (voir « Duel contre l'IA ») ; **v2 livrée et en service (v2.0.0)** : connexion Google,
 > parties en cours et terminées enregistrées sur le compte, historique, profil, suppression du
 > compte (Supabase, [`docs/backend.md`](docs/backend.md)), barre du haut, routeur et accueil, une
 > seule partie à la fois sans compte. `CLAUDE.md` et `docs/` sont la spécification.
@@ -112,10 +112,12 @@ confirmation, **sans texte explicatif**.
 
 - à gauche : **« Orapa Training »** (ramène à l'accueil) suivi de la **version du build**, le bouton
   **« Nouvelle partie »** et **« Règles »** ;
-- à droite : un **bouton jour / nuit** en premier, puis un **œil** (mode daltonien, enfoncé quand actif ; mémorisé : palette d'Okabe et Ito, un motif par gemme colorée, une lettre sur les pastilles de l'historique, `ui/colorblind.ts` et `ui/palette.ts`) ; ensuite (lune en mode jour, soleil en mode nuit ; il force le thème,
-  mémorisé dans le navigateur, sinon le site suit le réglage du système, `ui/theme.ts`), **« Historique »**, **« Profil »** (avec l'**avatar** du compte sur le bouton, jamais le
+- à droite : un **œil** en premier (mode daltonien, enfoncé quand actif ; mémorisé : palette d'Okabe et Ito, un motif par gemme colorée, une lettre sur les pastilles de l'historique, `ui/colorblind.ts` et `ui/palette.ts`) ; ensuite **« Historique »**, **« Profil »** (avec l'**avatar** du compte sur le bouton, jamais le
   nom) et **« Déconnexion »** ; déconnecté : seulement **« Connexion »** (OAuth Google). Sans
   backend configuré, aucun bouton de compte.
+
+**Un seul thème, sombre**, sans bouton ni réglage : les couleurs sont en tête de `style.css`. Le Corps noir y est
+**contouré en gris clair** (`.gem-edge-black`).
 
 Pages :
 
@@ -213,8 +215,8 @@ Zones :
      « 4/7 · 5/13 tirs » et **« Réinitialiser »** (toutes les gemmes retournent dans la réserve ; désactivé quand
      aucune n'est posée) ; puis **« Simuler »** (les repères testent un tir sur les gemmes du joueur et en tracent le
      trajet : « mon placement produirait-il bien ce résultat ? »).
-   - **Onglet « Crayon »** (le choisir prend le crayon) : les encres, **« auto »** (un rond **noir** le jour,
-     **blanc** la nuit, la couleur qu'il dessine ; il n'y a pas d'encre « noir » à part), rouge, jaune, bleu, puis
+   - **Onglet « Crayon »** (le choisir prend le crayon) : les encres, **blanc** (il n'y a
+     pas d'encre « noir »), rouge, jaune, bleu, puis
      l'**icône de gomme** ; **« Ligne droite »**, une **bascule du crayon** montrée par un **trait** (pas de texte) ;
      **« Vide »** (stries diagonales grises transparentes), qui **se glisse** : la première case décide (marquer, ou
      démarquer si elle l'était) et toutes les cases traversées suivent, en une seule étape d'annulation. **La gomme
@@ -253,11 +255,15 @@ propriétaire), **règle du livret** (une erreur = défaite ; si le premier à j
   s'affiche en petit sous les onglets « Gemmes » et « Crayon »**, avec les questions de l'IA marquées dessus. Pastille du
   tour seulement quand elle dit quelque chose (« L'IA joue… », « Dernier tour de l'IA… » ;
   **rien pendant le tour ordinaire du joueur**) ; on ne tire que pendant son tour (redemander une réponse connue reste
-  gratuit), on peut toujours noter et déplacer ses gemmes. **Quand l'IA propose la première**, une **alerte** au-dessus
+  gratuit), on peut toujours noter et déplacer ses gemmes.
+  **Hors de son tour, on prépare un coup** (`state.queued` et `runQueued` dans `app.ts`), un seul à la fois, envoyé dès que
+  le tour arrive : **pré-tir** (« Pré-tirer en B4 ? », puis la même bulle en **gris** « En attente de votre tour » ; recliquer
+  l'annule, viser ailleurs le déplace) ou **pré-soumission** (« Pré-soumettre », puis « Annuler la soumission » ; bouger une
+  gemme l'annule). Au dernier tour, un pré-tir est oublié, une pré-soumission part. **Quand l'IA propose la première**, une **alerte** au-dessus
   de la grille (en haut des outils en plein écran) remplace la pastille : « Votre adversaire a fait une prédiction », « S'il a raison et
   que vous ne faites pas de contre-prédiction, vous perdez la partie. » **La graine d'un duel n'est jamais montrée** (elle donne le plateau
-  de l'IA). Résultat : Gagné / Égalité, ou « Perdu, votre prédiction était
-  fausse » (le joueur avait proposé) / « Perdu, votre adversaire a fait une prédiction juste » (il n'avait pas proposé) ; **en grand à gauche** le plateau de l'IA avec la proposition, **en vignette à droite**
+  de l'IA). Résultat : Gagné / Égalité / « Perdu, votre prédiction était
+  fausse » ; si l'adversaire a proposé : « Gagné : l'adversaire a soumis un plateau erroné » ou « Perdu : l'adversaire a trouvé votre plateau » ; **en grand à gauche** le plateau de l'IA avec la proposition, **en vignette à droite**
   (au-dessous sur petit écran) le plateau du joueur avec les questions et la proposition de l'IA (**seules ses gemmes mal placées** sont en pointillés rouges) ; **toucher la vignette
   intervertit les deux** (la vignette est inerte).
 - **Modèle** (`game/duel.ts`) : deux `GameSession` croisées ; l'IA ne reçoit que `knowledge('ai')` (réponses à ses
@@ -273,10 +279,17 @@ propriétaire), **règle du livret** (une erreur = défaite ; si le premier à j
 Règles : [`docs/regles.md`](docs/regles.md) (« Duel en ligne ») ; serveur : [`docs/backend.md`](docs/backend.md).
 
 - **Parcours** : accueil → « Duel en ligne » (`#/salle` : extensions, « Créer », ses duels) → salle (`#/salle/<code>` : lien à
-  partager, puis la page Plateau) → la partie commence, à la même adresse, quand les deux plateaux sont validés.
+  partager, avec son **QR code sur écran tactile**, puis la page Plateau) → la partie commence, à la même adresse, quand les deux plateaux sont validés.
 - **Vue de jeu et résultat** : ceux du duel contre l'IA. `RemoteDuel` prend la place de `Duel` : une image en lecture seule de la
   vue envoyée par l'arbitre, l'adversaire étant le camp `ai`. Un coup part à l'arbitre (`roomSync.play`) et ne s'affiche
   qu'avec sa réponse. La barre montre l'adversaire (point vert : connecté), le tour et « Abandonner » (avec confirmation) ; en plein écran, le tour seul.
+- **À l'arrivée par le lien** : « Rejoindre » ou « Spectateur ». Place déjà prise, ou prise pendant qu'on choisit :
+  spectateur d'office (`roomWatch.ts`, `watchPanel.ts`).
+- **Spectateur** : une feuille par joueur (tirs, réponses, notes), **jamais les gemmes** avant la fin ; les plateaux et les
+  propositions à la fin. L'arbitre compose cette vue (`OnlineDuel.spectate`). Les notes de chaque joueur partent en base
+  pour cela (`sheet.ts`, trois secondes après le dernier trait).
+- **Curseur de l'adversaire** : son curseur et son prénom (compte Google ; sinon « Adversaire ») se déplacent sur « Votre
+  plateau » quand il survole un repère ou une case. D'un navigateur à l'autre, sans la base (`live.ts`, canal `aim:<code>`).
 - **Fins sans proposition** : abandon, ou forfait après une semaine sans jouer à son tour (prononcé par la base) ; le titre
   du résultat le dit (`endingText`).
 - **La partie locale** (entraînement ou duel contre l'IA) est mise de côté pendant un duel en ligne et retrouvée en le quittant.
@@ -355,7 +368,6 @@ src/
     header.ts      # ✔ barre du haut (titre + version, Nouvelle partie, Règles ; Historique, Profil, Connexion)
     home.ts        # ✔ vue Accueil : partie en cours, nouvelle partie
     strings.ts     # ✔ table de chaînes de l'interface
-    theme.ts       # ✔ thème jour / nuit : choix du joueur (data-theme, localStorage) ou réglage du système
     palette.ts     # ✔ couleurs d'affichage des gemmes et des rayons
     html.ts        # ✔ échappement du texte venant de l'extérieur (graine, nom du compte) : à utiliser partout
     history.ts     # ✔ page « Historique »
@@ -367,6 +379,8 @@ src/
     scrollbar.ts   # ✔ barre de défilement légère en surimpression (historique des tirs)
     duelPanel.ts   # ✔ duel : fenêtre des options, page Plateau, plateau du joueur, indication du tour
     roomPanel.ts   # ✔ duel en ligne : page des salles, barre de la salle et de la partie, plateau validé
+    roomQr.ts      # ✔ QR code du lien d'invitation
+    watchPanel.ts  # ✔ duel en ligne sans y jouer : rejoindre ou regarder, vue du spectateur
     aiClient.ts    # ✔ accès à l'IA : Web Worker (aiWorker.ts) ou calcul dans la page
     colorblind.ts  # ✔ mode daltonien : choix mémorisé, palette et motifs (palette.ts)
   backend/     # v2 : Supabase (chargé à la demande, absent sans configuration)
@@ -374,14 +388,17 @@ src/
     auth.ts        # ✔ connexion Google, jeton anonyme du duel en ligne
     games.ts       # ✔ enregistrement et lecture des parties (table `games`)
     rooms.ts       # ✔ salles du duel en ligne (fonctions SQL, arbitre)
-    live.ts        # ✔ canal temps réel d'une salle : signal vide « a changé », présence
+    live.ts        # ✔ canal temps réel d'une salle : signal vide « a changé », présence, visée de l'adversaire
+    poller.ts      # ✔ rythme de relecture d'une salle (signal, sinon toutes les 3 s)
     roomSync.ts    # ✔ salle et partie tenues à jour dans ce navigateur
+    roomWatch.ts   # ✔ la même chose pour un spectateur
+    sheet.ts       # ✔ envoi des notes du joueur, pour les spectateurs
     outbox.ts      # ✔ file d'envoi locale, un utilisateur par entrée
     sync.ts        # ✔ synchronisation espacée des parties en cours
     index.ts       # ✔ crée le client
   main.ts
 arbiter/       # arbitre du duel en ligne (Edge Function Supabase, moteur Deno), hors de src/ : le site ne l'importe jamais
-  handler.ts       # ✔ demandes des joueurs : état, plateau, coup
+  handler.ts       # ✔ demandes des joueurs (état, plateau, coup, abandon) et des spectateurs
   supabase.ts      # ✔ identité du joueur et fonctions `arbiter_…` de la base
   main.ts          # ✔ point d'entrée, construit dans supabase/functions/ (non versionné)
 tests/         # Vitest ; helpers.ts fournit `place`, un PRNG et des dispositions aléatoires valides
@@ -472,7 +489,7 @@ v3.1 à v3.7 la **v4**.
   obligatoire, IA toujours calculée dans le navigateur). v3.2 Joueurs et salles (**fait**). v3.3 Arbitre (**fait** : `arbiter/`,
   réutilise `src/game/` ; à publier par `npm run arbiter:deploy`). v3.4 Temps réel (**fait** : signal sans contenu, le site
   relit ensuite l'arbitre). v3.5 Interface (**fait**). v3.6 Coupures et abandon (**fait**). v3.7 Sécurité et mise en ligne
-  (code **fait**, v4.0.0 ; reste à publier, voir la roadmap).
+  (**fait**, v4.0.1).
 
 ## Questions ouvertes
 

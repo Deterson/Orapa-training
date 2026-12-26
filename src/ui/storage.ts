@@ -7,6 +7,8 @@ import type { GemId } from '../game/gems';
 import type { Notes } from '../game/notes';
 import { type SaveData, isRecord, parseNotes, parseSave, parseSolution } from '../game/save';
 import type { Solution } from '../game/solution';
+import { cellLabel, parseCell, parseEntryLabel } from '../game/board';
+import type { Pending } from './board';
 
 /** Clé du navigateur. Le numéro de version du format est dans les données, pas dans la clé. */
 export const SAVE_KEY = 'orapa-training:save';
@@ -88,9 +90,29 @@ const MAX_ROOM_DRAFTS = 30;
 /** Ce que le joueur pose dans une salle : son plateau à valider (`board`), puis sa recherche (`play`). */
 export type DraftStage = 'board' | 'play';
 
+/** Coup enregistré hors de son tour : il part dès que le tour du joueur arrive. */
+export type Queued = Pending | { kind: 'propose' };
+
 export interface RoomDraft {
   solution: Solution;
   notes: Notes;
+  queued?: Queued | null;
+}
+
+/** Le coup enregistré, ou null (absent, ou modifié à la main). */
+function parseQueued(value: unknown): Queued | null {
+  if (!isRecord(value)) return null;
+  const { kind, label, cell } = value;
+  if (kind === 'propose') return { kind };
+  if (kind === 'fire' && typeof label === 'string') {
+    const entry = parseEntryLabel(label);
+    return entry && { kind, label: entry.label };
+  }
+  if (kind === 'probe' && typeof cell === 'string') {
+    const position = parseCell(cell);
+    return position && { kind, cell: cellLabel(position) };
+  }
+  return null;
 }
 
 export interface RoomDrafts {
@@ -108,8 +130,8 @@ export function createRoomDrafts(
     isRecord(entry) && typeof entry['savedAt'] === 'number' ? entry['savedAt'] : 0;
   /** Le dernier brouillon lu ou écrit par cet onglet, par salle. */
   const known = new Map<string, string>();
-  const textOf = (stage: DraftStage, { solution, notes }: RoomDraft): string =>
-    JSON.stringify([stage, solution, notes]);
+  const textOf = (stage: DraftStage, { solution, notes, queued }: RoomDraft): string =>
+    JSON.stringify([stage, solution, notes, queued ?? null]);
   return {
     load: (code, stage, gems) => {
       const entry = store.load()?.[code];
@@ -117,8 +139,9 @@ export function createRoomDrafts(
       const solution = parseSolution(entry['solution'], gems);
       const notes = parseNotes(entry['notes']);
       if (!solution || !notes) return null;
-      known.set(code, textOf(stage, { solution, notes }));
-      return { solution, notes };
+      const draft = { solution, notes, queued: parseQueued(entry['queued']) };
+      known.set(code, textOf(stage, draft));
+      return draft;
     },
     save: (code, stage, draft) => {
       const text = textOf(stage, draft);

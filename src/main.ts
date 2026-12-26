@@ -3,16 +3,13 @@ import { connectBackend } from './backend';
 import { readConfig } from './backend/config';
 import { startApp } from './ui/app';
 import { initColorblind } from './ui/colorblind';
-import { initTheme } from './ui/theme';
 
 const root = document.getElementById('app');
 if (!root) {
   throw new Error('Élément #app introuvable');
 }
 
-// Le thème choisi s'applique avant le premier affichage (pas de clignotement).
-initTheme();
-// Le mode daltonien (palette et motifs) aussi : avant que la première grille ne soit dessinée.
+// Le mode daltonien (palette et motifs) s'applique avant que la première grille ne soit dessinée.
 initColorblind();
 
 const app = startApp(root, __APP_VERSION__, {

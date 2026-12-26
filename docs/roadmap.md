@@ -24,13 +24,13 @@ génération, de l'interface et de la soumission sont dans [`../CLAUDE.md`](../C
 - **v1 livrée (v1.0.0)** : le jeu complet (règles, générateur à graine, tirs, sondes, gemmes, notes, soumission, sauvegarde locale, page Règles) ; ses évolutions v1.0.1 à v1.0.17 sont listées plus bas.
 - **v2 livrée et en service (v2.0.0)** : connexion Google, parties en cours et terminées sur le compte, historique, profil, confidentialité et suppression du compte (Supabase) ; l'interface de jeu a été refondue de la v2.0.1 à la v2.0.27.
 - **v3 livrée (v3.0.0)** : le joueur cache ses gemmes et affronte une IA à trois niveaux (tours alternés, règle du livret), éditeur de plateau avec code de partage, duels sauvegardés en local et, une fois terminés, dans l'historique et le profil (migration SQL), mode daltonien.
-- **v4 terminée côté code (v4.0.0)**, pas encore en ligne : duel en direct contre un autre joueur, sans compte obligatoire, arbitré par le serveur ; lien d'invitation, temps réel, abandon et forfait.
+- **v4 livrée et en service (v4.0.1)** : duel en direct contre un autre joueur, sans compte obligatoire, arbitré par le serveur ; lien d'invitation, temps réel, abandon et forfait.
 
 **Reste à faire**
 
 - **Restes des versions livrées** : essayer le site sur un vrai téléphone, confirmer les dimensions des gemmes sur les pièces, revoir une partie terminée case par case (non fait en v1.4).
 - **Réglages de la v3** : régler les niveaux de l'IA sur de vraies parties, valider le mode daltonien avec des joueurs concernés.
-- **Mise en ligne de la v4** : le code est terminé (v4.0.0) ; reste à la publier et à jouer une vraie partie (étape v3.7, [`backend.md`](backend.md)).
+- **Mise en ligne de la v4.1** : appliquer la migration `…_spectators.sql`, puis fusionner sur `main` ([`backend.md`](backend.md)).
 - Les décisions en attente sont dans « Questions ouvertes », en bas de page.
 
 ---
@@ -345,6 +345,7 @@ Une ligne par version, dans l'ordre.
 - **v3.0.10** : abandon et forfait après une semaine dans le duel en ligne (étape v3.6) ; deux onglets d'une même partie restent d'accord.
 - **v4.0.0** : duel en ligne complet (étape v3.7) : appels limités par joueur, salles supprimées après un an, arbitre publié par GitHub Actions, partie entière testée entre deux clients simulés.
 - **v4.0.1** : duel en ligne avec le Corps noir : un rayon absorbé ne bloque plus la partie (« Envoi impossible »).
+- **v4.1.0** : thème sombre seul et Corps noir contouré ; en duel, pré-tir, pré-soumission et titres de fin plus précis ; en ligne, QR code du lien, spectateurs et curseur de l'adversaire en direct.
 
 ## Questions ouvertes
 

@@ -12,7 +12,8 @@ import { compareSolution } from '../game/verify';
 import { encodeBoard } from '../game/boardCode';
 import { parseEntryLabel } from '../game/board';
 import { isAbsorbed, shoot } from '../game/laser';
-import { boardFrame, entryLabelsSvg, labelCenter, probeMarksSvg } from './board';
+import type { Aim } from '../backend/live';
+import { boardFrame, entryLabelsSvg, labelCenter, probeMarksSvg, targetCenter } from './board';
 import { escapeHtml } from './html';
 import { RAY_COLOR, gemPolygons } from './palette';
 import { gemButtonsSvg, gemGroupSvg, trayHtml } from './solutionBoard';
@@ -103,9 +104,10 @@ export interface OwnBoardModel {
   fresh: { shot: number | null; probe: string | null };
   /** Proposition de l'IA (écran de résultat) : ses gemmes mal placées sont dessinées en pointillés rouges. */
   guess?: readonly Placement[] | null;
+  /** Duel en ligne : ce que l'adversaire vise en ce moment. */
+  aim?: Aim | null;
 }
 
-/** Le plateau du joueur, en petit : ses gemmes et les questions de l'IA. */
 /**
  * Un tir de l'IA sur le plateau du joueur : au survol de son repère de départ ou d'arrivée, le trajet du rayon
  * est dessiné sur ce plateau (le joueur connaît ses gemmes : rien n'est révélé). Le trajet est calculé ici, sur
@@ -124,6 +126,23 @@ function aiShotSvg(board: readonly Placement[], shot: ShotRecord): string {
   return `<g class="ai-shot" tabindex="0" aria-label="Tir ${shot.n} de l'adversaire : ${shot.entry} → ${isAbsorbed(shot) ? 'signal perdu' : shot.exit}"><g class="ai-ray" aria-hidden="true"><polyline class="ray-outline" points="${points}"/><polyline class="ray" points="${points}" stroke="${RAY_COLOR[result.color]}"/></g>${ends.map(hit).join('')}</g>`;
 }
 
+/** Position du curseur de l'adversaire, en unités de la grille (elle glisse d'une cible à l'autre). */
+export function aimTransform(aim: Aim | null): string | null {
+  const center = aim?.target ? targetCenter(aim.target) : null;
+  return center && `translate(${center[0]}px, ${center[1]}px)`;
+}
+
+/** Curseur de l'adversaire et son nom, sur le plateau qu'il vise ; caché quand il ne vise rien. */
+export function aimSvg(aim: Aim | null): string {
+  const transform = aimTransform(aim);
+  const name = aim?.name || t.online.opponent;
+  // Près du bord droit, le nom passe à gauche du curseur.
+  const [x = 0] = (aim?.target && targetCenter(aim.target)) || [];
+  const left = x > 6;
+  return `<g class="foe-aim${transform ? '' : ' is-hidden'}" style="transform:${transform ?? 'none'}" aria-hidden="true"><path d="M0 0v0.95l0.25-0.22 0.17 0.38 0.18-0.08-0.17-0.37h0.33z"/><text x="${left ? -0.15 : 0.85}" y="0.75" text-anchor="${left ? 'end' : 'start'}">${escapeHtml(name)}</text></g>`;
+}
+
+/** Le plateau du joueur, en petit : ses gemmes et les questions de l'adversaire. */
 export function ownBoardSvg(model: OwnBoardModel): string {
   const gems = model.board
     .map((placement) => {
@@ -143,7 +162,7 @@ export function ownBoardSvg(model: OwnBoardModel): string {
     .join('');
   return boardFrame(
     t.duel.ownBoard,
-    `${gems}${guess}${probeMarksSvg(model.probes, model.fresh.probe)}${entryLabelsSvg({ shots: model.shots, selected: null, fresh: model.fresh.shot }, 'fire', false)}${model.shots.map((shot) => aiShotSvg(model.board, shot)).join('')}`,
+    `${gems}${guess}${probeMarksSvg(model.probes, model.fresh.probe)}${entryLabelsSvg({ shots: model.shots, selected: null, fresh: model.fresh.shot }, 'fire', false)}${model.shots.map((shot) => aiShotSvg(model.board, shot)).join('')}${model.aim === undefined ? '' : aimSvg(model.aim)}`,
     'own-svg',
   );
 }
@@ -203,11 +222,11 @@ export function duelAlertHtml(): string {
 }
 
 /**
- * Titre de l'issue du duel. Une défaite dit pourquoi : le joueur a fait une proposition (elle était donc
- * fausse), ou l'IA a trouvé sans qu'il ait proposé.
+ * Titre de l'issue du duel. Il dit pourquoi : si l'adversaire a proposé, il a trouvé (défaite) ou s'est trompé
+ * (victoire) ; sinon, c'est la proposition du joueur qui a décidé.
  */
-export function duelOutcomeText(status: DuelStatus, playerProposed: boolean): string {
-  if (status === 'won') return t.duel.won;
+export function duelOutcomeText(status: DuelStatus, opponentProposed: boolean): string {
+  if (status === 'won') return opponentProposed ? t.duel.wonWrong : t.duel.won;
   if (status !== 'lost') return t.duel.draw;
-  return playerProposed ? t.duel.lostWrong : t.duel.lostBeaten;
+  return opponentProposed ? t.duel.lostBeaten : t.duel.lostWrong;
 }

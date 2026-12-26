@@ -48,7 +48,6 @@ const header = (over: Partial<Parameters<typeof headerHtml>[0]> = {}) =>
     newGameBlocked: false,
     accountReady: true,
     user: null,
-    theme: 'light' as const,
     ...over,
   });
 
@@ -104,24 +103,8 @@ describe('barre du haut', () => {
     expect(right).not.toContain('tb-link');
   });
 
-  it('le bouton jour / nuit est le premier de ceux de droite, même sans compte', () => {
-    for (const accountReady of [false, true]) {
-      const right = header({ accountReady }).split('tb-right')[1] ?? '';
-      expect(right).toContain('data-action="toggle-theme"');
-      const others = right.indexOf('sign-in') === -1 ? right.length : right.indexOf('sign-in');
-      expect(right.indexOf('toggle-theme')).toBeLessThan(others);
-    }
-    const connected = header({ user: user() }).split('tb-right')[1] ?? '';
-    expect(connected.indexOf('toggle-theme')).toBeLessThan(connected.indexOf('tb-link'));
-  });
-
-  it('en mode jour il propose la nuit (lune), en mode nuit il propose le jour (soleil)', () => {
-    const day = header({ theme: 'light' });
-    expect(day).toContain('aria-label="Mode nuit"');
-    expect(day).not.toContain('<circle cx="12" cy="12" r="4"/><path d="M12 2v2');
-    const night = header({ theme: 'dark' });
-    expect(night).toContain('aria-label="Mode jour"');
-    expect(night).toContain('<circle cx="12" cy="12" r="4"/><path d="M12 2v2');
+  it('un seul thème : aucun bouton pour en changer', () => {
+    expect(header({ user: user() })).not.toContain('theme');
   });
 
   it('« Nouvelle partie » est désactivée quand elle est bloquée', () => {

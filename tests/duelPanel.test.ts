@@ -22,12 +22,12 @@ describe('duel : alerte et issue', () => {
     ).toBe('');
   });
 
-  it('une défaite dit pourquoi', () => {
-    expect(duelOutcomeText('lost', true)).toBe('Perdu, votre prédiction était fausse');
-    expect(duelOutcomeText('lost', false)).toBe(
-      'Perdu, votre adversaire a fait une prédiction juste',
-    );
-    expect(duelOutcomeText('won', true)).toBe('Gagné');
+  it("l'issue dit pourquoi, surtout quand l'adversaire a proposé", () => {
+    expect(duelOutcomeText('lost', false)).toBe('Perdu, votre prédiction était fausse');
+    // Même si le joueur s'est trompé au dernier tour.
+    expect(duelOutcomeText('lost', true)).toBe("Perdu : l'adversaire a trouvé votre plateau");
+    expect(duelOutcomeText('won', false)).toBe('Gagné');
+    expect(duelOutcomeText('won', true)).toBe("Gagné : l'adversaire a soumis un plateau erroné");
     expect(duelOutcomeText('draw', true)).toBe('Égalité');
   });
 });

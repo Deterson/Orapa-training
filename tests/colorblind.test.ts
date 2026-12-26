@@ -88,7 +88,6 @@ describe('mode daltonien', () => {
       newGameBlocked: false,
       accountReady: false,
       user: null,
-      theme: 'light' as const,
     };
     expect(headerHtml(model)).toContain('data-action="toggle-colorblind" aria-pressed="false"');
     expect(headerHtml({ ...model, colorblind: true })).toContain('aria-pressed="true"');
