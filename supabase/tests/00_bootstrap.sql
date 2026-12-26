@@ -1,5 +1,5 @@
 -- Reproduit, sur un Postgres vide, le minimum de ce que Supabase fournit déjà : les rôles
--- `anon` et `authenticated`, la table `auth.users` et la fonction `auth.uid()`. Uniquement pour les
+-- `anon`, `authenticated` et `service_role` (la clé secrète du serveur), la table `auth.users` et la fonction `auth.uid()`. Uniquement pour les
 -- tests : jamais à appliquer sur un vrai projet Supabase.
 
 -- Les rôles appartiennent au serveur, pas à la base : on ne les recrée pas s'ils existent déjà.
@@ -10,6 +10,9 @@ begin
   end if;
   if not exists (select from pg_roles where rolname = 'authenticated') then
     create role authenticated nologin;
+  end if;
+  if not exists (select from pg_roles where rolname = 'service_role') then
+    create role service_role nologin bypassrls;
   end if;
 end $$;
 
@@ -26,4 +29,4 @@ create function auth.uid() returns uuid
   as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
 grant execute on function auth.uid() to anon, authenticated;
 
-grant usage on schema public to anon, authenticated;
+grant usage on schema public to anon, authenticated, service_role;

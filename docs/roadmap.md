@@ -29,7 +29,7 @@ génération, de l'interface et de la soumission sont dans [`../CLAUDE.md`](../C
 
 - **Restes des versions livrées** : essayer le site sur un vrai téléphone, confirmer les dimensions des gemmes sur les pièces, revoir une partie terminée case par case (non fait en v1.4).
 - **Réglages de la v3** : régler les niveaux de l'IA sur de vraies parties, valider le mode daltonien avec des joueurs concernés.
-- **v4** (étapes v3.1 à v3.7) : duel en direct contre un autre joueur ; v3.1 et v3.2 faites. Pour l'essayer en vrai : appliquer la migration `20261223000001_rooms.sql` et activer la connexion anonyme dans Supabase ([`backend.md`](backend.md)).
+- **v4** (étapes v3.1 à v3.7) : duel en direct contre un autre joueur ; v3.1 à v3.3 faites. Pour l'essayer en vrai : appliquer les migrations, publier l'arbitre et activer la connexion anonyme dans Supabase ([`backend.md`](backend.md)).
 - Les décisions en attente sont dans « Questions ouvertes », en bas de page.
 
 ---
@@ -244,19 +244,15 @@ lourd pour une Edge Function, limitée à 2 s).
 Jeton anonyme, salles rejointes par un lien, plateaux validés que l'adversaire ne peut pas lire. La page `#/salle` n'a
 pas encore de bouton (v3.5) ; un joueur anonyme qui se connecte à Google ne garde pas ses salles.
 
-### v3.3 Arbitre (L)
+### v3.3 Arbitre (L) : fait
 
-- Il vérifie les plateaux (règles a à e).
-- Il répond aux tirs et aux sondes, et juge les propositions.
-- Il refuse un coup joué hors de son tour.
-- Il note tous les coups en base.
-- **Fini quand :** une partie complète se joue par des appels au serveur, sans interface.
+L'Edge Function `arbiter` (`arbiter/`) vérifie les plateaux, répond aux tirs et aux sondes, juge les propositions et
+note chaque coup ; un coup envoyé deux fois ne compte qu'une fois. Pas encore essayée sur le vrai Supabase.
 
 ### v3.4 Temps réel (M)
 
 - Le coup d'un joueur s'affiche aussitôt chez l'autre.
 - On voit si l'adversaire est connecté.
-- Un coup envoyé deux fois ne compte qu'une fois.
 - **Fini quand :** deux navigateurs montrent toujours la même partie.
 
 ### v3.5 Interface (L)
@@ -347,6 +343,7 @@ Une ligne par version, dans l'ordre.
 - **v3.0.4** : bouton « Tir » aligné sur le bord gauche du plateau ; page Confidentialité réservée aux personnes connectées et réduite à la suppression du compte.
 - **v3.0.5** : duel : alerte quand l'IA propose la première, défaite expliquée, et sur son propre plateau seules les gemmes mal placées par l'IA sont en rouge.
 - **v3.0.6** : salles du duel en ligne (étape v3.2) : jeton anonyme, lien d'invitation, un plateau validé par joueur ; page sans bouton tant que la partie ne se joue pas.
+- **v3.0.7** : arbitre du duel en ligne (étape v3.3) : une partie complète se joue par des appels au serveur ; les plateaux validés passent par lui.
 
 ## Questions ouvertes
 

@@ -47,6 +47,17 @@ describe('secrets', () => {
     }
   });
 
+  it("l'arbitre reste sur le serveur, et sa clé n'est pas écrite dans le code", () => {
+    for (const path of files('src')) {
+      expect(readFileSync(path, 'utf-8'), path).not.toMatch(/from '[^']*arbiter\//);
+    }
+    for (const path of [...files('arbiter'), 'vite.arbiter.config.ts']) {
+      const text = readFileSync(path, 'utf-8');
+      expect(text, path).not.toMatch(/sb_secret_\w/);
+      expect(text, path).not.toMatch(/eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{10,}/);
+    }
+  });
+
   it('seules les variables VITE_SUPABASE_URL et VITE_SUPABASE_ANON_KEY sont lues', () => {
     const used = new Set<string>();
     for (const path of published) {

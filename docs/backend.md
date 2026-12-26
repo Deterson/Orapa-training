@@ -37,11 +37,13 @@ aucun appel réseau. Le jeu reste jouable sans compte.
 4. **Activer Google dans Supabase** : Authentication → Sign In / Providers → Google : coller
    l'ID client et le secret client (le secret reste dans Supabase, jamais dans le dépôt).
 5. **Autoriser les adresses du site** : Authentication → URL Configuration :
-   - *Site URL* : `https://deterson.github.io/Orapa-training/`
+   - *Site URL* : `https://orapa.gerzud.fr/`
    - *Redirect URLs* : cette même adresse, plus `http://localhost:5173/**` pour le développement.
 6. **Activer la connexion anonyme** (duel en ligne sans compte) : Authentication → Sign In / Providers →
    *Allow anonymous sign-ins*. Sans elle, seuls les joueurs connectés à Google peuvent ouvrir une salle.
-7. Renseigner les deux variables ci-dessus et redéployer.
+7. **Publier l'arbitre** du duel en ligne (Edge Function `arbiter`) : `npm run arbiter:deploy`. Il n'a aucun secret à
+   configurer : Supabase lui fournit son adresse et sa clé. À relancer quand `arbiter/` ou les règles changent.
+8. Renseigner les deux variables ci-dessus et redéployer.
 
 ## Ce que le site demande à Google et conserve
 
@@ -64,7 +66,13 @@ de politique de confidentialité** ni de mentions légales (décision du propri�
 | `…000003_delete_account.sql` | `delete_my_account()` : supprime le compte de l'appelant, ses parties partent en cascade |
 | `20261120000001_duels.sql` | duels contre l'IA (v3) : colonnes `mode` (entraînement ou duel) et `level` (niveau de l'IA), issue `draw` (égalité) réservée aux duels, proposition facultative pour un duel ; `profile_stats()` ne compte plus que l'entraînement ; `duel_stats()` : victoires, égalités et défaites par niveau. Un duel en cours reste local : il n'est enregistré qu'une fois terminé |
 | `20261217000001_keepalive.sql` | `keepalive()` : écrit l'heure du dernier appel dans une ligne unique (table `keepalive`, sans accès direct) ; appelable sans connexion |
-| `20261223000001_rooms.sql` | salles du duel en ligne : tables `rooms` et `room_boards` **sans aucun accès direct** ; `create_room`, `join_room`, `room_state`, `submit_board`, `my_rooms` ne montrent à un joueur que son propre plateau. La base vérifie la liste des gemmes ; les règles a à e seront vérifiées par l'arbitre (v3.3) |
+| `20261223000001_rooms.sql` | salles du duel en ligne : tables `rooms` et `room_boards` **sans aucun accès direct** ; `create_room`, `join_room`, `room_state`, `submit_board`, `my_rooms` ne montrent à un joueur que son propre plateau. La base vérifie la liste des gemmes |
+| `20261223000002_arbiter.sql` | partie en ligne : tables `room_games` (qui commence, résultat) et `room_moves` (les coups, dans l'ordre), **sans aucun accès direct** ; `arbiter_room`, `arbiter_submit_board`, `arbiter_add_move`, réservées à la clé secrète du serveur. `submit_board` est supprimée : un plateau ne se valide plus que par l'arbitre |
+
+**L'arbitre** (`arbiter/`, construit en un seul fichier avec les règles de `src/game/`) est le seul à lire les deux
+plateaux. Il vérifie le jeton du joueur auprès du service Auth, rejoue les coups notés en base, applique les règles, puis
+ne renvoie au joueur que ce qu'il a le droit de voir (`OnlineView`) : le plateau adverse n'y figure qu'à la fin. La clé
+secrète ne quitte pas Supabase.
 
 Un **joueur anonyme** est un utilisateur Supabase ordinaire (rôle `authenticated`, `is_anonymous`), dont le jeton reste
 dans le navigateur. Il n'est créé qu'en créant ou en ouvrant une salle, et le site ne le montre pas comme connecté.
@@ -80,7 +88,7 @@ appliquée en production) et viennent avec leurs tests dans `supabase/tests/`.
 1. Projet Supabase de **production** créé, migrations appliquées, Google activé (étapes ci-dessus).
 2. Variables `VITE_SUPABASE_URL` et `VITE_SUPABASE_ANON_KEY` créées dans les *variables* du dépôt
    GitHub (pas dans les secrets : ce sont des valeurs publiques).
-3. *Site URL* et *Redirect URLs* de Supabase = adresse GitHub Pages (avec le sous-dossier du dépôt).
+3. *Site URL* et *Redirect URLs* de Supabase = `https://orapa.gerzud.fr/`.
 4. Pousser sur `main` : `deploy.yml` construit le site avec ces valeurs.
 5. Essayer : connexion Google, une partie jusqu'au bout (« ✓ Enregistrée »), page Historique, page
    Profil, déconnexion, puis suppression d'un compte de test.

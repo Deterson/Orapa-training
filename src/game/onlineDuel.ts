@@ -1,0 +1,213 @@
+/**
+ * Le duel en ligne, côté arbitre : les deux plateaux et la liste des coups suffisent à retrouver l'état de la
+ * partie (les coups sont rejoués). Les règles sont celles de `Duel` : l'hôte de la salle y tient le camp
+ * `player`, l'invité le camp `ai`. Logique pure, sans DOM ni réseau.
+ *
+ * `view` est la seule chose envoyée à un joueur : le plateau adverse n'y figure qu'une fois la partie finie.
+ */
+import { cellLabel, parseCell, parseEntryLabel } from './board';
+import { type Camp, Duel, type DuelStatus, isValidBoard } from './duel';
+import { type Extensions, type Placement, gemsFor } from './gems';
+import { isRecord, parsePlacement } from './save';
+import type { ProbeRecord, ShotRecord } from './session';
+
+/** Place dans la salle : celui qui l'a créée, celui qui l'a rejointe. */
+export type Seat = 'host' | 'guest';
+
+export type Move =
+  { kind: 'fire' | 'probe'; target: string } | { kind: 'propose'; guess: Placement[] };
+
+export interface PlayedMove {
+  seat: Seat;
+  move: Move;
+}
+
+export interface OnlineGame {
+  code: string;
+  extensions: Extensions;
+  first: Seat;
+  boards: Record<Seat, readonly Placement[]>;
+  moves: readonly PlayedMove[];
+}
+
+/** Réponse à un coup, telle qu'elle est notée en base. */
+export type Answer =
+  Pick<ShotRecord, 'exit' | 'color'> | Pick<ProbeRecord, 'content'> | { correct: boolean };
+
+interface Questions {
+  shots: readonly ShotRecord[];
+  probes: readonly ProbeRecord[];
+}
+
+/** La partie telle qu'un joueur a le droit de la voir. */
+export interface OnlineView {
+  /** Nombre de coups joués dans la partie : le prochain porte le numéro `moves + 1`. */
+  moves: number;
+  /** Ce joueur a joué en premier. */
+  first: boolean;
+  /** À lui de jouer. */
+  myTurn: boolean;
+  /** L'un des deux a trouvé : celui dont c'est le tour ne peut plus que proposer. */
+  lastTurn: boolean;
+  status: DuelStatus;
+  board: readonly Placement[];
+  /** Ses questions et leurs réponses. */
+  mine: Questions;
+  /** Les questions de l'adversaire sur son plateau. */
+  theirs: Questions;
+  guess: readonly Placement[] | null;
+  /** Le plateau adverse et la proposition de l'adversaire : une fois la partie finie seulement. */
+  reveal: { board: readonly Placement[]; guess: readonly Placement[] | null } | null;
+}
+
+/** `invalid` : le coup lui-même est mal formé ; les autres : il n'est pas jouable maintenant. */
+export type MoveErrorKind = 'invalid' | 'notYourTurn' | 'lastTurn' | 'over';
+
+export class MoveError extends Error {
+  readonly kind: MoveErrorKind;
+  constructor(kind: MoveErrorKind) {
+    super(`Coup refusé : ${kind}`);
+    this.name = 'MoveError';
+    this.kind = kind;
+  }
+}
+
+const CAMP: Record<Seat, Camp> = { host: 'player', guest: 'ai' };
+
+const otherSeat = (seat: Seat): Seat => (seat === 'host' ? 'guest' : 'host');
+
+export function parseBoard(value: unknown): Placement[] | null {
+  // Jamais plus de sept gemmes : inutile de lire une liste plus longue.
+  if (!Array.isArray(value) || value.length > 7) return null;
+  const board = value.map(parsePlacement);
+  return board.some((placement) => placement === null) ? null : (board as Placement[]);
+}
+
+/** Lit un coup venu du réseau ou de la base ; le repère ou la case prend son écriture habituelle. */
+export function parseMove(value: unknown): Move | null {
+  if (!isRecord(value)) return null;
+  const { kind, target } = value;
+  if (kind === 'propose') {
+    const guess = parseBoard(value['guess']);
+    return guess && { kind, guess };
+  }
+  if (typeof target !== 'string') return null;
+  if (kind === 'fire') {
+    const entry = parseEntryLabel(target);
+    return entry && { kind, target: entry.label };
+  }
+  if (kind === 'probe') {
+    const cell = parseCell(target);
+    return cell && { kind, target: cellLabel(cell) };
+  }
+  return null;
+}
+
+export function sameMove(a: Move, b: Move): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+export class OnlineDuel {
+  readonly #duel: Duel;
+  readonly #game: OnlineGame;
+  readonly #moves: PlayedMove[] = [];
+
+  private constructor(game: OnlineGame) {
+    this.#game = game;
+    this.#duel = Duel.start({
+      seed: game.code,
+      level: 'expert', // sans effet : aucune IA ne joue
+      extensions: game.extensions,
+      first: CAMP[game.first],
+      playerBoard: game.boards.host,
+      aiBoard: game.boards.guest,
+    });
+  }
+
+  static replay(game: OnlineGame): OnlineDuel {
+    const duel = new OnlineDuel(game);
+    for (const { seat, move } of game.moves) duel.play(seat, move);
+    return duel;
+  }
+
+  get moves(): readonly PlayedMove[] {
+    return this.#moves;
+  }
+
+  /** Vainqueur, une fois la partie finie. */
+  get result(): Seat | 'draw' | null {
+    const { status } = this.#duel;
+    if (status === 'playing') return null;
+    if (status === 'draw') return 'draw';
+    return status === 'won' ? 'host' : 'guest';
+  }
+
+  /**
+   * Joue un coup et rend sa réponse, ou null pour une question déjà posée : gratuite, elle n'est pas un coup
+   * et sa réponse est déjà connue du joueur.
+   */
+  play(seat: Seat, move: Move): Answer | null {
+    const duel = this.#duel;
+    const camp = CAMP[seat];
+    if (duel.over) throw new MoveError('over');
+    if (move.kind !== 'propose' && duel.isFree(camp, { kind: move.kind, label: move.target })) {
+      return null;
+    }
+    if (duel.turn !== camp) throw new MoveError('notYourTurn');
+
+    let answer: Answer;
+    if (move.kind === 'propose') {
+      if (!isValidBoard(move.guess, duel.gems)) throw new MoveError('invalid');
+      answer = { correct: duel.propose(camp, move.guess) };
+    } else {
+      if (duel.lastTurnOf !== null) throw new MoveError('lastTurn');
+      const record = duel.ask(camp, { kind: move.kind, label: move.target });
+      answer =
+        'cell' in record ? { content: record.content } : { exit: record.exit, color: record.color };
+    }
+    this.#moves.push({ seat, move });
+    return answer;
+  }
+
+  #guessOf(seat: Seat): readonly Placement[] | null {
+    let guess: readonly Placement[] | null = null;
+    for (const { seat: author, move } of this.#moves) {
+      if (author === seat && move.kind === 'propose') guess = move.guess;
+    }
+    return guess;
+  }
+
+  view(seat: Seat): OnlineView {
+    const duel = this.#duel;
+    const opponent = otherSeat(seat);
+    const questions = (side: Seat): Questions => {
+      const { shots, probes } = duel.knowledge(CAMP[side]);
+      return { shots, probes };
+    };
+    const { result } = this;
+    return {
+      moves: this.#moves.length,
+      first: this.#game.first === seat,
+      myTurn: !duel.over && duel.turn === CAMP[seat],
+      lastTurn: duel.lastTurnOf !== null,
+      status:
+        result === null || result === 'draw'
+          ? (result ?? 'playing')
+          : result === seat
+            ? 'won'
+            : 'lost',
+      board: this.#game.boards[seat],
+      mine: questions(seat),
+      theirs: questions(opponent),
+      guess: this.#guessOf(seat),
+      reveal: duel.over
+        ? { board: this.#game.boards[opponent], guess: this.#guessOf(opponent) }
+        : null,
+    };
+  }
+}
+
+/** Vrai si ce plateau est jouable dans une salle avec ces extensions (règles a à e). */
+export function isBoardFor(board: readonly Placement[], extensions: Readonly<Extensions>): boolean {
+  return isValidBoard(board, gemsFor(extensions));
+}

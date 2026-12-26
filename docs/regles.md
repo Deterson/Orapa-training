@@ -204,6 +204,12 @@ les réponses à ses propres questions.
   prudence avant de proposer). L'IA ne reçoit jamais le plateau du joueur, seulement les réponses à ses questions.
 - Pas de rythme « course » (chacun à son rythme) : il se réduisait à qui répond le plus vite.
 
+## Duel en ligne (v4)
+
+Mêmes règles que le duel contre l'IA (tours alternés, questions gratuites, fin du livret), entre deux joueurs. Un arbitre
+sur le serveur garde les deux plateaux, tire au hasard qui commence et refuse un plateau ou une proposition qui
+enfreint les règles a à e : une proposition refusée ne fait pas perdre.
+
 ## Points à valider
 
 - Dimensions exactes des gemmes (surtout : grand triangle identique en bleu et en blanc ?

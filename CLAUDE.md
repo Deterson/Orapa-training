@@ -314,6 +314,7 @@ src/
     boardCode.ts   # ✔ code de partage d'un plateau (encodage, décodage validé)
     duel.ts        # ✔ duel contre l'IA : deux plateaux cachés, tours, règle de fin du livret, cloisonnement
     duelSave.ts    # ✔ sauvegarde locale du duel, validation stricte
+    onlineDuel.ts  # ✔ duel en ligne : partie rejouée depuis ses coups, vue d'un joueur (plateau adverse caché)
     ai/            # ✔ l'IA : poses.ts, belief.ts, strategy.ts, levels.ts, player.ts (ne reçoit jamais le plateau adverse)
     session.ts     # ✔ partie en cours : mine privée, tirs, sondes, soumission ; seule porte d'entrée de l'UI
     verify.ts      # ✔ correction par égalité stricte, détail gemme par gemme
@@ -358,6 +359,10 @@ src/
     sync.ts        # ✔ synchronisation espacée des parties en cours
     index.ts       # ✔ crée le client
   main.ts
+arbiter/       # arbitre du duel en ligne (Edge Function Supabase, moteur Deno), hors de src/ : le site ne l'importe jamais
+  handler.ts       # ✔ demandes des joueurs : état, plateau, coup
+  supabase.ts      # ✔ identité du joueur et fonctions `arbiter_…` de la base
+  main.ts          # ✔ point d'entrée, construit dans supabase/functions/ (non versionné)
 tests/         # Vitest ; helpers.ts fournit `place`, un PRNG et des dispositions aléatoires valides
 supabase/      # migrations SQL (v2) et tests de sécurité par ligne (`npm run test:db`)
 docs/          # règles du jeu, roadmap, backend
@@ -386,6 +391,8 @@ npm run lint         # ESLint
 npm run format       # Prettier (format:check pour vérifier seulement)
 npm run typecheck    # TypeScript sans émission
 npm run test:db      # tests SQL (sécurité par ligne) ; demande un Postgres, voir docs/backend.md
+npm run arbiter:build   # construit l'arbitre du duel en ligne
+npm run arbiter:deploy  # construit et publie l'arbitre sur Supabase
 npm run build        # contrôle des types + build statique dans dist/
 npm run preview      # sert dist/ comme en production
 ```
@@ -441,8 +448,8 @@ v3.1 à v3.7 la **v4**.
 **Vers la v4 : duel en direct**
 
 - v3.1 Décisions d'architecture (**fait** : Edge Functions et Realtime de Supabase, jeton anonyme sans compte
-  obligatoire, IA toujours calculée dans le navigateur). v3.2 Joueurs et salles (**fait**). v3.3 Arbitre (réutilise
-  `src/game/`). v3.4 Temps réel. v3.5 Interface. v3.6 Coupures et abandon. v3.7 Sécurité et mise en ligne.
+  obligatoire, IA toujours calculée dans le navigateur). v3.2 Joueurs et salles (**fait**). v3.3 Arbitre (**fait** : `arbiter/`,
+  réutilise `src/game/` ; à publier par `npm run arbiter:deploy`). v3.4 Temps réel. v3.5 Interface. v3.6 Coupures et abandon. v3.7 Sécurité et mise en ligne.
 
 ## Questions ouvertes
 

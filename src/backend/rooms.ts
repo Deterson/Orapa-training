@@ -1,6 +1,7 @@
 /**
  * Salles du duel en ligne (voir supabase/migrations/…_rooms.sql). Tout passe par des fonctions de la base :
- * un joueur n'y lit que son propre plateau. De l'adversaire, il sait s'il est là et s'il a validé.
+ * un joueur n'y lit que son propre plateau. De l'adversaire, il sait s'il est là et s'il a validé. Seul le
+ * plateau passe par l'arbitre (arbiter/), qui en vérifie les règles.
  */
 import type { Extensions, Placement } from '../game/gems';
 import { extensionsCode, extensionsFromCode } from '../game/record';
@@ -49,6 +50,13 @@ type RpcResult = { data: unknown; error: { message: string; code?: string } | nu
 /** La partie du client Supabase utilisée ici (remplaçable dans les tests). */
 export interface RoomsClientLike {
   rpc(fn: string, args?: Record<string, unknown>): PromiseLike<RpcResult>;
+  functions: {
+    /** En cas de refus, `error.context` est la réponse HTTP. */
+    invoke(
+      name: string,
+      options: { body: Record<string, unknown> },
+    ): Promise<{ data: unknown; error: unknown }>;
+  };
 }
 
 /** Forme d'un code de salle (celui du lien d'invitation). */
@@ -60,6 +68,23 @@ const KINDS: Record<string, RoomErrorKind> = {
   PT409: 'conflict',
   PT429: 'tooMany',
 };
+
+/** Refus de l'arbitre (`{ error }`, voir arbiter/handler.ts). */
+const ARBITER_KINDS: Record<string, RoomErrorKind> = {
+  invalid: 'invalid',
+  notFound: 'notFound',
+  conflict: 'conflict',
+};
+
+async function arbiterError(error: unknown): Promise<RoomError> {
+  const context = isRecord(error) || error instanceof Error ? Reflect.get(error, 'context') : null;
+  let kind: RoomErrorKind = 'failed';
+  if (context instanceof Response) {
+    const body: unknown = await context.json().catch(() => null);
+    if (isRecord(body)) kind = ARBITER_KINDS[String(body['error'])] ?? 'failed';
+  }
+  return new RoomError(kind, error instanceof Error ? error.message : 'Arbitre indisponible');
+}
 
 export function parseRoom(value: unknown): Room | null {
   if (!isRecord(value)) return null;
@@ -107,7 +132,18 @@ export function createRoomsService(client: RoomsClientLike): RoomsService {
     create: (extensions) => room('create_room', { p_extensions: extensionsCode(extensions) }),
     join: (code) => room('join_room', { p_code: code }),
     state: (code) => room('room_state', { p_code: code }),
-    submitBoard: (code, board) => room('submit_board', { p_code: code, p_board: board }),
+    submitBoard: async (code, board) => {
+      let error: unknown;
+      try {
+        ({ error } = await client.functions.invoke('arbiter', {
+          body: { action: 'board', code, board },
+        }));
+      } catch (thrown) {
+        error = thrown;
+      }
+      if (error) throw await arbiterError(error);
+      return room('room_state', { p_code: code });
+    },
     mine: async () => {
       const data = await call('my_rooms');
       const rows = Array.isArray(data) ? (data as unknown[]) : [];

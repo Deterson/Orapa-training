@@ -60,37 +60,18 @@ select tt.must_fail(
   'select public.room_view(null::public.rooms, ''bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'')',
   '42501', 'room_view est interne');
 
--- Plateaux de mauvaise forme : refusés.
-select tt.must_fail('select public.submit_board(pg_temp.code(), null)', 'PT400', 'sans plateau');
-select tt.must_fail('select public.submit_board(pg_temp.code(), ''{}'')', 'PT400', 'pas un tableau');
-select tt.must_fail('select public.submit_board(pg_temp.code(), ''[]'')', 'PT400', 'vide');
-select tt.must_fail('select public.submit_board(pg_temp.code(), ''[1,2,3,4,5,6]'')', 'PT400', 'nombres');
-select tt.must_fail('select public.submit_board(pg_temp.code(), pg_temp.board(1))', 'PT400',
-  'le Diamant manque');
-select tt.must_fail('select public.submit_board(pg_temp.code(), pg_temp.board(1, ''n''))', 'PT400',
-  'Corps noir à la place du Diamant');
-select tt.must_fail(
-  'select public.submit_board(pg_temp.code(), pg_temp.board(1, ''d'') || (pg_temp.board(1) -> 0))',
-  'PT400', 'une gemme en double');
-select tt.must_fail(
-  $q$select public.submit_board(pg_temp.code(),
-    jsonb_set(pg_temp.board(1, 'd'), '{0,x}', to_jsonb(repeat('x', 5000))))$q$,
-  '23514', 'plateau trop gros');
-
--- A valide avant même l'arrivée de l'adversaire. Le même plateau renvoyé passe, un autre non.
+-- A valide avant même l'arrivée de l'adversaire (par l'arbitre : voir arbiter.test.sql).
+select tt.back_to_admin();
+select public.arbiter_submit_board(
+  'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', pg_temp.code(), pg_temp.board(1, 'd')) is not null as sent \gset
+select tt.as_user('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa');
 select pg_temp.check_true(
-  public.submit_board(pg_temp.code(), pg_temp.board(1, 'd')) -> 'board' = pg_temp.board(1, 'd'),
-  'A relit son plateau');
-select public.submit_board(pg_temp.code(), pg_temp.board(1, 'd')) is not null as same \gset
-select tt.must_fail('select public.submit_board(pg_temp.code(), pg_temp.board(2, ''d''))', 'PT409',
-  'un plateau validé ne change plus');
+  public.room_state(pg_temp.code()) -> 'board' = pg_temp.board(1, 'd'), 'A relit son plateau');
 select tt.back_to_admin();
 
 -- B ne voit pas la salle avant de l'avoir rejointe, puis y entre.
 select tt.as_user('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb');
 select tt.must_fail('select public.room_state(pg_temp.code())', 'PT404', 'B pas encore dans la salle');
-select tt.must_fail('select public.submit_board(pg_temp.code(), pg_temp.board(3, ''d''))', 'PT404',
-  'B ne dépose rien avant de rejoindre');
 select tt.must_fail('select public.join_room(''0000000000'')', 'PT404', 'code inconnu');
 select pg_temp.check_true(
   public.join_room(pg_temp.code()) @>
@@ -101,7 +82,10 @@ select pg_temp.check_true(
   position('red-parallelogram' in public.room_state(pg_temp.code())::text) = 0
   and position('red-parallelogram' in public.my_rooms()::text) = 0,
   'le plateau de A ne fuit pas');
-select public.submit_board(pg_temp.code(), pg_temp.board(3, 'd')) is not null as sent \gset
+select tt.back_to_admin();
+select public.arbiter_submit_board(
+  'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', pg_temp.code(), pg_temp.board(3, 'd')) is not null as sent \gset
+select tt.as_user('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb');
 select pg_temp.check_true(
   public.room_state(pg_temp.code()) -> 'board' = pg_temp.board(3, 'd'), 'B ne lit que le sien');
 select tt.back_to_admin();

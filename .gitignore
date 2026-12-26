@@ -11,3 +11,6 @@ coverage/
 .idea/
 supabase/config.toml
 supabase/.gitignore
+
+# Arbitre du duel en ligne : construit par `npm run arbiter:build`
+supabase/functions/

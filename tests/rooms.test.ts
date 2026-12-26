@@ -30,9 +30,15 @@ const room = (over: Partial<Room> = {}): Room => ({ ...parseRoom(raw())!, ...ove
 
 type Result = Awaited<ReturnType<RoomsClientLike['rpc']>>;
 
-function fakeClient(answer: Result | Error) {
+function fakeClient(answer: Result | Error, refusal: unknown = null) {
   const calls: [string, Record<string, unknown> | undefined][] = [];
   const client: RoomsClientLike = {
+    functions: {
+      invoke: (name, { body }) => {
+        calls.push([name, body]);
+        return Promise.resolve({ data: null, error: refusal });
+      },
+    },
     rpc: (fn, args) => {
       calls.push([fn, args]);
       return answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer);
@@ -92,8 +98,26 @@ describe('salles : service', () => {
       ['create_room', { p_extensions: 'dn' }],
       ['join_room', { p_code: CODE }],
       ['room_state', { p_code: CODE }],
-      ['submit_board', { p_code: CODE, p_board: board }],
+      ['arbiter', { action: 'board', code: CODE, board }],
+      ['room_state', { p_code: CODE }],
     ]);
+  });
+
+  it("transmet le refus de l'arbitre", async () => {
+    const refused = (body: string, status: number) =>
+      Object.assign(new Error('refus'), { context: new Response(body, { status }) });
+    for (const [error, kind] of [
+      [refused('{"error":"invalid"}', 400), 'invalid'],
+      [refused('{"error":"conflict"}', 409), 'conflict'],
+      [refused('{"error":"notFound"}', 404), 'notFound'],
+      [refused('{"error":"failed"}', 500), 'failed'],
+      [refused('<html>', 502), 'failed'],
+      [new Error('réseau'), 'failed'],
+    ] as const) {
+      const { calls, service } = fakeClient({ data: raw(), error: null }, error);
+      expect(await kindOf(service.submitBoard(CODE, board))).toBe(kind);
+      expect(calls).toHaveLength(1);
+    }
   });
 
   it('liste ses salles en écartant celles qui sont illisibles', async () => {
