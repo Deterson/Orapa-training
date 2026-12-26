@@ -68,11 +68,17 @@ de politique de confidentialité** ni de mentions légales (décision du propri�
 | `20261217000001_keepalive.sql` | `keepalive()` : écrit l'heure du dernier appel dans une ligne unique (table `keepalive`, sans accès direct) ; appelable sans connexion |
 | `20261223000001_rooms.sql` | salles du duel en ligne : tables `rooms` et `room_boards` **sans aucun accès direct** ; `create_room`, `join_room`, `room_state`, `submit_board`, `my_rooms` ne montrent à un joueur que son propre plateau. La base vérifie la liste des gemmes |
 | `20261223000002_arbiter.sql` | partie en ligne : tables `room_games` (qui commence, résultat) et `room_moves` (les coups, dans l'ordre), **sans aucun accès direct** ; `arbiter_room`, `arbiter_submit_board`, `arbiter_add_move`, réservées à la clé secrète du serveur. `submit_board` est supprimée : un plateau ne se valide plus que par l'arbitre |
+| `20261226000001_realtime.sql` | temps réel du duel en ligne : à chaque arrivée, plateau ou coup, un signal **vide** part sur le canal privé `room:<code>` ; politiques sur `realtime.messages` : seuls les deux joueurs de la salle l'écoutent, et ils n'y envoient que leur présence ; `room_view` donne la place du joueur |
 
 **L'arbitre** (`arbiter/`, construit en un seul fichier avec les règles de `src/game/`) est le seul à lire les deux
 plateaux. Il vérifie le jeton du joueur auprès du service Auth, rejoue les coups notés en base, applique les règles, puis
 ne renvoie au joueur que ce qu'il a le droit de voir (`OnlineView`) : le plateau adverse n'y figure qu'à la fin. La clé
 secrète ne quitte pas Supabase.
+
+**Le temps réel** (Supabase Realtime) ne transporte jamais la partie : à chaque signal, le site relit la salle par
+`room_state` et l'arbitre (`src/backend/live.ts`, `roomSync.ts`). Sans lui, le duel marche encore : la salle est relue
+toutes les 3 secondes. Rien à configurer ; on peut décocher *Allow public access* dans Realtime → Settings, le site
+n'utilisant que des canaux privés.
 
 Un **joueur anonyme** est un utilisateur Supabase ordinaire (rôle `authenticated`, `is_anonymous`), dont le jeton reste
 dans le navigateur. Il n'est créé qu'en créant ou en ouvrant une salle, et le site ne le montre pas comme connecté.
@@ -111,7 +117,7 @@ un an, réactivation depuis le tableau de bord). `.github/workflows/keepalive.ym
 ## Politique de sécurité du contenu
 
 Le build ajoute une balise `Content-Security-Policy` (voir `vite.config.ts`) : scripts du site
-seulement, requêtes sortantes limitées à `VITE_SUPABASE_URL`, avatars Google en https. Si le projet
+seulement, requêtes sortantes limitées à `VITE_SUPABASE_URL` (https et wss), avatars Google en https. Si le projet
 Supabase change d'adresse, il faut reconstruire le site (la politique est calculée au build).
 
 ## Tests de la sécurité par ligne

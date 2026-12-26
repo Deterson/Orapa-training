@@ -2324,3 +2324,24 @@ button.big {
 .room-board {
   max-width: min(100%, 34rem);
 }
+
+.room-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* Adversaire connecté : point plein ; déconnecté : cercle vide (lisible sans la couleur). */
+.presence {
+  display: inline-block;
+  width: 0.6em;
+  height: 0.6em;
+  margin-right: 0.45em;
+  border: 2px solid currentcolor;
+  border-radius: 50%;
+}
+
+.presence.is-on {
+  border-color: #1f8f4e;
+  background: #1f8f4e;
+}

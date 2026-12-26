@@ -91,6 +91,7 @@ import {
   recordToRow,
 } from '../game/record';
 import { browserOutbox } from '../backend/outbox';
+import { type RoomSync, createRoomSync } from '../backend/roomSync';
 import { type Room, RoomError } from '../backend/rooms';
 import { formatTime, plural } from './format';
 import { escapeHtml } from './html';
@@ -137,7 +138,8 @@ interface BoardDraft {
 interface RoomState {
   code: string;
   status: 'loading' | 'ready' | 'notFound' | 'full' | 'failed';
-  room: Room | null;
+  /** Salle et partie tenues à jour ; null tant que la salle n'est pas ouverte. */
+  sync: RoomSync | null;
   draft: BoardDraft | null;
   /** Le plateau part au serveur. */
   sending: boolean;
@@ -250,9 +252,6 @@ interface State {
 }
 
 const HISTORY_PAGE_SIZE = 20;
-
-/** Intervalle entre deux lectures de la salle, en attendant l'adversaire (ms). */
-const ROOM_POLL_MS = 3_000;
 
 /** Identifiant d'une partie : un UUID tiré par le navigateur. */
 function newGameId(): string {
@@ -863,17 +862,17 @@ export function startApp(
     state.session !== null || state.phase === 'loading' || state.phase === 'error';
 
   /** Barre du haut + contenu + éléments communs (modale, annonces pour lecteurs d'écran). */
-  const roomBar = (current: RoomState & { room: Room }): string =>
-    roomBarHtml({ room: current.room, link: roomLink(current.code), copied: current.copied });
+  const roomBar = ({ code, copied }: RoomState, sync: RoomSync): string =>
+    roomBarHtml({ ...sync.current, link: roomLink(code), copied });
 
   const roomBody = (current: RoomState | null): string => {
     if (current?.status === 'notFound') return roomProblemPage(t.online.notFound, false);
     if (current?.status === 'full') return roomProblemPage(t.online.full, false);
     if (current?.status === 'failed') return roomProblemPage(t.online.failed, true);
-    const { room, draft } = current ?? {};
-    if (!current || !room) return `<p class="placeholder" role="status">${t.history.loading}</p>`;
-    const bar = roomBar({ ...current, room });
-    if (room.board) return roomBoardPage(bar, room.board);
+    const { sync, draft } = current ?? {};
+    if (!current || !sync) return `<p class="placeholder" role="status">${t.history.loading}</p>`;
+    const bar = roomBar(current, sync);
+    if (sync.current.room.board) return roomBoardPage(bar, sync.current);
     if (!draft) return '';
     return duelSetupPage({
       solution: draft.solution,
@@ -1148,6 +1147,7 @@ export function startApp(
     if (view === 'home') loadPlayingList();
     if (view === 'rooms') loadRooms();
     if (view === 'room') openRoom();
+    else closeRoom();
     render();
     if (view !== 'game') window.scrollTo(0, 0);
   };
@@ -1928,15 +1928,22 @@ export function startApp(
     }
   };
 
+  /** La salle n'est plus affichée : on ne l'écoute plus. Un plateau commencé reste en mémoire. */
+  const closeRoom = (): void => {
+    state.room?.sync?.stop();
+    if (state.room) state.room.sync = null;
+  };
+
   /** La salle de l'adresse : on la rejoint, ou on la retrouve. Un plateau commencé dans cette salle est gardé. */
   const openRoom = (): void => {
     const code = roomCodeFromUrl();
     if (code === null) return;
+    closeRoom();
     const draft = state.room?.code === code ? state.room.draft : null;
     const current: RoomState = {
       code,
       status: 'loading',
-      room: null,
+      sync: null,
       draft,
       sending: false,
       copied: false,
@@ -1949,7 +1956,19 @@ export function startApp(
       try {
         await backend.auth.ensurePlayer();
         const room = await backend.rooms.join(code);
-        current.room = room;
+        if (state.view !== 'room' || state.room !== current) return;
+        current.sync = createRoomSync({
+          rooms: backend.rooms,
+          live: backend.live,
+          room,
+          onChange: ({ room: { board } }) => {
+            // Pendant l'envoi, `submitRoomBoard` redessine lui-même.
+            if (current.sending) return;
+            // Plateau en construction : seule la barre change (un glisser peut être en cours).
+            if (board) render();
+            else refreshRoomBar();
+          },
+        });
         current.draft ??= {
           extensions: room.extensions,
           solution: emptySolution(gemsFor(room.extensions)),
@@ -1968,37 +1987,14 @@ export function startApp(
   const refreshRoomBar = (): void => {
     const { room: current } = state;
     const bar = root.querySelector('.room-bar');
-    if (state.view === 'room' && current?.room && bar) {
-      bar.outerHTML = roomBar({ ...current, room: current.room });
-    }
-  };
-
-  /** En attendant l'adversaire, l'état de la salle est relu régulièrement (temps réel : étape v3.4). */
-  const pollRoom = async (): Promise<void> => {
-    const { backend, room: current } = state;
-    if (!backend || state.view !== 'room' || document.visibilityState === 'hidden') return;
-    if (!current?.room || current.sending || current.room.opponentReady) return;
-    try {
-      const next = await backend.rooms.state(current.code);
-      // Une réponse partie avant l'envoi du plateau ne doit pas le faire disparaître.
-      if (state.room !== current || current.sending || !current.room) return;
-      const { opponentJoined, opponentReady } = next;
-      if (
-        opponentJoined === current.room.opponentJoined &&
-        opponentReady === current.room.opponentReady
-      ) {
-        return;
-      }
-      current.room = { ...current.room, opponentJoined, opponentReady };
-      refreshRoomBar();
-    } catch {
-      // Coupure passagère : la prochaine lecture réessaie.
+    if (state.view === 'room' && current?.sync && bar) {
+      bar.outerHTML = roomBar(current, current.sync);
     }
   };
 
   const submitRoomBoard = async (): Promise<void> => {
-    const { backend, room: current } = state;
-    if (!backend || !current?.draft || current.sending) return;
+    const { room: current } = state;
+    if (!current?.sync || !current.draft || current.sending) return;
     if (!isSubmittable(current.draft.solution)) return;
     const board = placedGems(current.draft.solution);
     current.sending = true;
@@ -2006,7 +2002,7 @@ export function startApp(
     state.selectedGem = null;
     render();
     try {
-      current.room = await backend.rooms.submitBoard(current.code, board);
+      await current.sync.submitBoard(board);
       current.sending = false;
     } catch (error) {
       current.sending = false;
@@ -2051,7 +2047,8 @@ export function startApp(
   const draftInUse = (): BoardDraft | null => {
     if (state.view === 'duel') return state.setup;
     const { room: current } = state;
-    const editing = state.view === 'room' && current?.status === 'ready' && !current.room?.board;
+    const editing =
+      state.view === 'room' && current?.status === 'ready' && !current.sync?.current.room.board;
     return editing && current && !current.sending ? current.draft : null;
   };
 
@@ -2950,7 +2947,6 @@ export function startApp(
   // Le temps écoulé n'est pas affiché pendant la partie (seulement à la fin), mais il est compté et
   // sauvegardé régulièrement, au cas où la page serait fermée sans prévenir.
   window.setInterval(persist, 15_000);
-  window.setInterval(() => void pollRoom(), ROOM_POLL_MS);
   window.addEventListener('hashchange', () => {
     const next = viewFromHash();
     if (next === state.view && (next !== 'room' || roomCodeFromUrl() === state.room?.code)) return;

@@ -8,9 +8,11 @@ import {
 } from '../src/backend/rooms';
 import { generateMine } from '../src/game/generate';
 import { duelSetupPage } from '../src/ui/duelPanel';
+import { OnlineDuel } from '../src/game/onlineDuel';
 import { emptySolution } from '../src/game/solution';
 import { BASE_GEM_IDS } from '../src/game/gems';
-import { opponentText, roomBarHtml, roomBoardPage, roomsPage } from '../src/ui/roomPanel';
+import { gameText, opponentText, roomBarHtml, roomBoardPage, roomsPage } from '../src/ui/roomPanel';
+import type { RoomSnapshot } from '../src/backend/roomSync';
 import { parseRoomCode, parseRoute, roomHash } from '../src/ui/router';
 
 const CODE = '0123456789';
@@ -20,6 +22,7 @@ const raw = (over: Record<string, unknown> = {}) => ({
   code: CODE,
   extensions: 'd',
   createdAt: '2026-12-23T10:00:00.000Z',
+  seat: 'host',
   opponentJoined: false,
   opponentReady: false,
   board: null,
@@ -30,13 +33,13 @@ const room = (over: Partial<Room> = {}): Room => ({ ...parseRoom(raw())!, ...ove
 
 type Result = Awaited<ReturnType<RoomsClientLike['rpc']>>;
 
-function fakeClient(answer: Result | Error, refusal: unknown = null) {
+function fakeClient(answer: Result | Error, refusal: unknown = null, reply: unknown = null) {
   const calls: [string, Record<string, unknown> | undefined][] = [];
   const client: RoomsClientLike = {
     functions: {
       invoke: (name, { body }) => {
         calls.push([name, body]);
-        return Promise.resolve({ data: null, error: refusal });
+        return Promise.resolve({ data: reply, error: refusal });
       },
     },
     rpc: (fn, args) => {
@@ -62,6 +65,7 @@ describe('salles : lecture', () => {
       code: CODE,
       extensions: { diamond: true, blackBody: false },
       createdAt: '2026-12-23T10:00:00.000Z',
+      seat: 'host',
       opponentJoined: false,
       opponentReady: false,
       board: null,
@@ -78,6 +82,7 @@ describe('salles : lecture', () => {
       raw({ code: '<b>' }),
       raw({ extensions: 3 }),
       raw({ createdAt: null }),
+      raw({ seat: 'arbitre' }),
       raw({ opponentReady: 'oui' }),
       raw({ board: {} }),
       raw({ board: [{ gem: 'inconnue' }] }),
@@ -101,6 +106,46 @@ describe('salles : service', () => {
       ['arbiter', { action: 'board', code: CODE, board }],
       ['room_state', { p_code: CODE }],
     ]);
+  });
+
+  it('lit la partie rendue par l’arbitre, ou son absence', async () => {
+    const duel = OnlineDuel.replay({
+      code: CODE,
+      extensions: { diamond: false, blackBody: false },
+      first: 'host',
+      boards: { host: board, guest: generateMine('autre').placements },
+      moves: [
+        { seat: 'host', move: { kind: 'fire', target: 'A' } },
+        { seat: 'guest', move: { kind: 'probe', target: 'E4' } },
+      ],
+    });
+    const read = (game: unknown) =>
+      fakeClient(
+        { data: null, error: null },
+        null,
+        JSON.parse(JSON.stringify({ game })),
+      ).service.game(CODE);
+    expect(await read(duel.view('guest'))).toEqual(duel.view('guest'));
+    expect(await read(null)).toBeNull();
+    duel.play('host', { kind: 'propose', guess: generateMine('faux').placements });
+    expect(await read(duel.view('host'))).toEqual(duel.view('host'));
+    expect(await read(duel.view('guest'))).toEqual(duel.view('guest'));
+    const view = duel.view('guest');
+    for (const bad of [
+      undefined,
+      {},
+      { ...view, status: 'x' },
+      { ...view, board: [1] },
+      { ...view, mine: { shots: [{ n: 1, entry: '<b>', exit: 'A', color: 'red' }], probes: [] } },
+      {
+        ...view,
+        mine: { shots: [{ n: 1, entry: 'A', exit: 'A', color: 'toString' }], probes: [] },
+      },
+      { ...view, mine: { shots: [], probes: [{ n: 1, cell: 'E4', content: 'x' }] } },
+      { ...view, reveal: { board: null, guess: null } },
+    ]) {
+      expect(await kindOf(read(bad))).toBe('failed');
+    }
   });
 
   it("transmet le refus de l'arbitre", async () => {
@@ -167,13 +212,37 @@ describe('salles : adresses', () => {
 describe('salles : affichage', () => {
   const link = `https://site.test/${roomHash(CODE)}`;
 
+  const barOf = (over: Partial<Room>, more: Partial<RoomSnapshot> = {}) =>
+    roomBarHtml({
+      room: room(over),
+      game: null,
+      opponentOnline: false,
+      link,
+      copied: false,
+      ...more,
+    });
+
   it("montre le lien tant que l'adversaire manque", () => {
-    const alone = roomBarHtml({ room: room(), link, copied: false });
+    const alone = barOf({});
     expect(alone).toContain(`value="${link}"`);
     expect(alone).toContain('Adversaire absent');
-    const joined = roomBarHtml({ room: room({ opponentJoined: true }), link, copied: false });
+    expect(alone).not.toContain('presence');
+    const joined = barOf({ opponentJoined: true });
     expect(joined).not.toContain('room-link');
-    expect(joined).toContain('Adversaire présent');
+    expect(joined).not.toContain('absent');
+  });
+
+  it("dit si l'adversaire est connecté", () => {
+    expect(barOf({ opponentJoined: true })).toContain('aria-label="Déconnecté"');
+    const online = barOf({ opponentJoined: true }, { opponentOnline: true });
+    expect(online).toContain('presence is-on');
+    expect(online).toContain('aria-label="Connecté"');
+  });
+
+  it('montre le tour, puis l’issue', () => {
+    expect(gameText({ status: 'playing', myTurn: true })).toBe('À vous');
+    expect(gameText({ status: 'playing', myTurn: false })).toBe("À l'adversaire");
+    expect(gameText({ status: 'draw', myTurn: false })).toBe('Égalité');
   });
 
   it("dit quand l'adversaire est prêt", () => {
@@ -194,8 +263,9 @@ describe('salles : affichage', () => {
   });
 
   it('la barre de la salle est au-dessus du plateau, en construction puis validé', () => {
-    const bar = roomBarHtml({ room: room(), link, copied: true });
-    expect(bar).toContain('Copié');
+    const bar = barOf({});
+    const copied = { room: room(), game: null, opponentOnline: false, link, copied: true };
+    expect(roomBarHtml(copied)).toContain('Copié');
     const editing = duelSetupPage({
       solution: emptySolution(BASE_GEM_IDS),
       selected: null,
@@ -206,7 +276,7 @@ describe('salles : affichage', () => {
     });
     expect(editing.indexOf('room-bar')).toBeGreaterThan(-1);
     expect(editing.indexOf('room-bar')).toBeLessThan(editing.indexOf('<svg'));
-    const done = roomBoardPage(bar, board);
+    const done = roomBoardPage(bar, { room: room({ board }), game: null, opponentOnline: false });
     expect(done).toContain('Votre plateau');
     expect(done).not.toContain('validate-board');
   });

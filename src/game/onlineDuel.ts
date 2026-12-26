@@ -6,9 +6,11 @@
  * `view` est la seule chose envoyée à un joueur : le plateau adverse n'y figure qu'une fois la partie finie.
  */
 import { cellLabel, parseCell, parseEntryLabel } from './board';
+import { RESULT_COLOR_LABELS } from './colors';
 import { type Camp, Duel, type DuelStatus, isValidBoard } from './duel';
 import { type Extensions, type Placement, gemsFor } from './gems';
-import { isRecord, parsePlacement } from './save';
+import type { ProbeContent } from './probe';
+import { isInt, isRecord, parsePlacement } from './save';
 import type { ProbeRecord, ShotRecord } from './session';
 
 /** Place dans la salle : celui qui l'a créée, celui qui l'a rejointe. */
@@ -205,6 +207,69 @@ export class OnlineDuel {
         : null,
     };
   }
+}
+
+const PROBE_CONTENTS: readonly ProbeContent[] = [
+  'nothing',
+  'red',
+  'yellow',
+  'blue',
+  'white',
+  'clear',
+  'black',
+];
+
+/** Toutes les entrées lues, ou null si une seule est illisible. */
+function parseAll<T>(value: unknown, parse: (entry: unknown) => T | null): T[] | null {
+  if (!Array.isArray(value)) return null;
+  const list = value.map(parse);
+  return list.some((entry) => entry === null) ? null : (list as T[]);
+}
+
+function parseShot(value: unknown): ShotRecord | null {
+  if (!isRecord(value)) return null;
+  const { n, entry, exit, color } = value;
+  if (!isInt(n) || typeof entry !== 'string' || typeof exit !== 'string') return null;
+  if (typeof color !== 'string' || !Object.hasOwn(RESULT_COLOR_LABELS, color)) return null;
+  if (parseEntryLabel(entry) === null || parseEntryLabel(exit) === null) return null;
+  return { n, entry, exit, color: color as ShotRecord['color'] };
+}
+
+function parseProbe(value: unknown): ProbeRecord | null {
+  if (!isRecord(value)) return null;
+  const { n, cell } = value;
+  const content = PROBE_CONTENTS.find((known) => known === value['content']);
+  if (!isInt(n) || typeof cell !== 'string' || parseCell(cell) === null || !content) return null;
+  return { n, cell, content };
+}
+
+function parseQuestions(value: unknown): Questions | null {
+  if (!isRecord(value)) return null;
+  const shots = parseAll(value['shots'], parseShot);
+  const probes = parseAll(value['probes'], parseProbe);
+  return shots && probes && { shots, probes };
+}
+
+/** Lit la réponse de l'arbitre, côté site ; null si elle est illisible. */
+export function parseOnlineView(value: unknown): OnlineView | null {
+  if (!isRecord(value)) return null;
+  const { moves, first, myTurn, lastTurn, guess, reveal } = value;
+  const status = (['playing', 'won', 'lost', 'draw'] as const).find((s) => s === value['status']);
+  const board = parseBoard(value['board']);
+  const mine = parseQuestions(value['mine']);
+  const theirs = parseQuestions(value['theirs']);
+  if (!isInt(moves) || typeof first !== 'boolean' || typeof myTurn !== 'boolean') return null;
+  if (typeof lastTurn !== 'boolean' || !status || !board || !mine || !theirs) return null;
+  const view = { moves, first, myTurn, lastTurn, status, board, mine, theirs };
+
+  const ownGuess = guess === null ? null : parseBoard(guess);
+  if (guess !== null && ownGuess === null) return null;
+  if (reveal === null) return { ...view, guess: ownGuess, reveal: null };
+  if (!isRecord(reveal)) return null;
+  const theirBoard = parseBoard(reveal['board']);
+  const theirGuess = reveal['guess'] === null ? null : parseBoard(reveal['guess']);
+  if (!theirBoard || (reveal['guess'] !== null && !theirGuess)) return null;
+  return { ...view, guess: ownGuess, reveal: { board: theirBoard, guess: theirGuess } };
 }
 
 /** Vrai si ce plateau est jouable dans une salle avec ces extensions (règles a à e). */

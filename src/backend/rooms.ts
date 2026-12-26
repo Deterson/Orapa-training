@@ -1,10 +1,11 @@
 /**
  * Salles du duel en ligne (voir supabase/migrations/…_rooms.sql). Tout passe par des fonctions de la base :
- * un joueur n'y lit que son propre plateau. De l'adversaire, il sait s'il est là et s'il a validé. Seul le
- * plateau passe par l'arbitre (arbiter/), qui en vérifie les règles.
+ * un joueur n'y lit que son propre plateau. De l'adversaire, il sait s'il est là et s'il a validé. Les
+ * plateaux et la partie passent par l'arbitre (arbiter/), qui applique les règles.
  */
 import type { Extensions, Placement } from '../game/gems';
 import { extensionsCode, extensionsFromCode } from '../game/record';
+import { type OnlineView, type Seat, parseOnlineView } from '../game/onlineDuel';
 import { isRecord, parsePlacement } from '../game/save';
 
 /** Une salle, telle que ce joueur la voit. */
@@ -12,6 +13,8 @@ export interface Room {
   code: string;
   extensions: Extensions;
   createdAt: string;
+  /** Sa place : `host` s'il a créé la salle. */
+  seat: Seat;
   opponentJoined: boolean;
   /** L'adversaire a validé son plateau. */
   opponentReady: boolean;
@@ -41,6 +44,8 @@ export interface RoomsService {
   state(code: string): Promise<Room>;
   /** Valide son plateau, définitivement. Renvoyer le même plateau est sans effet. */
   submitBoard(code: string, board: readonly Placement[]): Promise<Room>;
+  /** La partie, telle que ce joueur la voit ; null tant que les deux plateaux ne sont pas validés. */
+  game(code: string): Promise<OnlineView | null>;
   /** Ses dernières salles, la plus récente d'abord. */
   mine(): Promise<Room[]>;
 }
@@ -88,9 +93,10 @@ async function arbiterError(error: unknown): Promise<RoomError> {
 
 export function parseRoom(value: unknown): Room | null {
   if (!isRecord(value)) return null;
-  const { code, extensions, createdAt, opponentJoined, opponentReady, board } = value;
+  const { code, extensions, createdAt, seat, opponentJoined, opponentReady, board } = value;
   if (typeof code !== 'string' || !ROOM_CODE.test(code)) return null;
   if (typeof extensions !== 'string' || typeof createdAt !== 'string') return null;
+  if (seat !== 'host' && seat !== 'guest') return null;
   if (typeof opponentJoined !== 'boolean' || typeof opponentReady !== 'boolean') return null;
   let placements: Placement[] | null = null;
   if (board !== null && board !== undefined) {
@@ -103,6 +109,7 @@ export function parseRoom(value: unknown): Room | null {
     code,
     extensions: extensionsFromCode(extensions),
     createdAt,
+    seat,
     opponentJoined,
     opponentReady,
     board: placements,
@@ -122,6 +129,17 @@ export function createRoomsService(client: RoomsClientLike): RoomsService {
     return data;
   };
 
+  const arbiter = async (body: Record<string, unknown>): Promise<unknown> => {
+    let result: { data: unknown; error: unknown };
+    try {
+      result = await client.functions.invoke('arbiter', { body });
+    } catch (thrown) {
+      throw await arbiterError(thrown);
+    }
+    if (result.error) throw await arbiterError(result.error);
+    return isRecord(result.data) ? result.data['game'] : undefined;
+  };
+
   const room = async (fn: string, args: Record<string, unknown>): Promise<Room> => {
     const parsed = parseRoom(await call(fn, args));
     if (parsed === null) throw new RoomError('failed', 'Salle illisible');
@@ -133,16 +151,15 @@ export function createRoomsService(client: RoomsClientLike): RoomsService {
     join: (code) => room('join_room', { p_code: code }),
     state: (code) => room('room_state', { p_code: code }),
     submitBoard: async (code, board) => {
-      let error: unknown;
-      try {
-        ({ error } = await client.functions.invoke('arbiter', {
-          body: { action: 'board', code, board },
-        }));
-      } catch (thrown) {
-        error = thrown;
-      }
-      if (error) throw await arbiterError(error);
+      await arbiter({ action: 'board', code, board });
       return room('room_state', { p_code: code });
+    },
+    game: async (code) => {
+      const data = await arbiter({ action: 'state', code });
+      if (data === null) return null;
+      const game = parseOnlineView(data);
+      if (game === null) throw new RoomError('failed', 'Partie illisible');
+      return game;
     },
     mine: async () => {
       const data = await call('my_rooms');

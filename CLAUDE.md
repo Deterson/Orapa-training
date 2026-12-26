@@ -354,7 +354,9 @@ src/
     config.ts      # ✔ variables VITE_SUPABASE_*
     auth.ts        # ✔ connexion Google, jeton anonyme du duel en ligne
     games.ts       # ✔ enregistrement et lecture des parties (table `games`)
-    rooms.ts       # ✔ salles du duel en ligne (fonctions SQL)
+    rooms.ts       # ✔ salles du duel en ligne (fonctions SQL, arbitre)
+    live.ts        # ✔ canal temps réel d'une salle : signal vide « a changé », présence
+    roomSync.ts    # ✔ salle et partie tenues à jour dans ce navigateur
     outbox.ts      # ✔ file d'envoi locale, un utilisateur par entrée
     sync.ts        # ✔ synchronisation espacée des parties en cours
     index.ts       # ✔ crée le client
@@ -449,7 +451,8 @@ v3.1 à v3.7 la **v4**.
 
 - v3.1 Décisions d'architecture (**fait** : Edge Functions et Realtime de Supabase, jeton anonyme sans compte
   obligatoire, IA toujours calculée dans le navigateur). v3.2 Joueurs et salles (**fait**). v3.3 Arbitre (**fait** : `arbiter/`,
-  réutilise `src/game/` ; à publier par `npm run arbiter:deploy`). v3.4 Temps réel. v3.5 Interface. v3.6 Coupures et abandon. v3.7 Sécurité et mise en ligne.
+  réutilise `src/game/` ; à publier par `npm run arbiter:deploy`). v3.4 Temps réel (**fait** : signal sans contenu, le site
+  relit ensuite l'arbitre). v3.5 Interface. v3.6 Coupures et abandon. v3.7 Sécurité et mise en ligne.
 
 ## Questions ouvertes
 

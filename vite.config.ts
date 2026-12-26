@@ -10,14 +10,14 @@ const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 
  * Politique de sécurité du contenu, ajoutée au build seulement (le serveur de développement a
  * besoin de scripts en ligne et de WebSocket). Elle limite les dégâts d'une éventuelle faille
  * d'injection de script : rien ne s'exécute hors des fichiers du site, et les seules requêtes
- * sortantes permises vont au projet Supabase configuré. Avatars : images https de Google.
+ * sortantes permises vont au projet Supabase configuré (https, et wss pour le temps réel). Avatars : images https de Google.
  */
 function contentSecurityPolicy(supabaseUrl: string | undefined): Plugin {
   let supabaseOrigin = '';
   try {
     if (supabaseUrl) {
       const url = new URL(supabaseUrl);
-      if (url.protocol === 'https:') supabaseOrigin = url.origin;
+      if (url.protocol === 'https:') supabaseOrigin = `${url.origin} wss://${url.host}`;
     }
   } catch {
     // Adresse invalide : le site n'utilisera pas Supabase non plus (voir src/backend/config.ts).
