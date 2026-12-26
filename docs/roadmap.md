@@ -22,15 +22,15 @@ génération, de l'interface et de la soumission sont dans [`../CLAUDE.md`](../C
 **Fait**
 
 - **v1 livrée (v1.0.0)** : le jeu complet (règles, générateur à graine, tirs, sondes, gemmes, notes, soumission, sauvegarde locale, page Règles) ; ses évolutions v1.0.1 à v1.0.17 sont listées plus bas.
-- **v2 complète côté code (v2.0.0)** : connexion Google, parties en cours et terminées sur le compte, historique, profil, confidentialité et suppression du compte (Supabase) ; l'interface de jeu a été refondue de la v2.0.1 à la v2.0.27.
+- **v2 livrée et en service (v2.0.0)** : connexion Google, parties en cours et terminées sur le compte, historique, profil, confidentialité et suppression du compte (Supabase) ; l'interface de jeu a été refondue de la v2.0.1 à la v2.0.27.
 - **v3 livrée (v3.0.0)** : le joueur cache ses gemmes et affronte une IA à trois niveaux (tours alternés, règle du livret), éditeur de plateau avec code de partage, duels sauvegardés en local et, une fois terminés, dans l'historique et le profil (migration SQL), mode daltonien.
+- **v4 terminée côté code (v4.0.0)**, pas encore en ligne : duel en direct contre un autre joueur, sans compte obligatoire, arbitré par le serveur ; lien d'invitation, temps réel, abandon et forfait.
 
 **Reste à faire**
 
-- **Mise en service de la v2** : projet Supabase, identifiant Google, variables du dépôt, essai réel de la connexion et d'une partie complète ; contact et mentions légales si la loi l'exige.
 - **Restes des versions livrées** : essayer le site sur un vrai téléphone, confirmer les dimensions des gemmes sur les pièces, revoir une partie terminée case par case (non fait en v1.4).
-- **Mise en service de la v3** : appliquer la migration `20261120000001_duels.sql` (et lancer `npm run test:db`, non exécuté faute de Postgres), régler les niveaux de l'IA sur de vraies parties, valider le mode daltonien avec des joueurs concernés.
-- **v4** (étapes v3.1 à v3.7) : duel en direct contre un autre joueur.
+- **Réglages de la v3** : régler les niveaux de l'IA sur de vraies parties, valider le mode daltonien avec des joueurs concernés.
+- **Mise en ligne de la v4** : le code est terminé (v4.0.0) ; reste à la publier et à jouer une vraie partie (étape v3.7, [`backend.md`](backend.md)).
 - Les décisions en attente sont dans « Questions ouvertes », en bas de page.
 
 ---
@@ -169,12 +169,11 @@ est échappée partout (faille corrigée). Pas fait : revoir une partie case par
 Page Confidentialité (réduite depuis à la suppression du compte), suppression du compte (`delete_my_account()`, parties en cascade), un projet Supabase par
 environnement (variables du dépôt en production), politique de sécurité du contenu et test anti-secret.
 
-### Critères de sortie : livraison de la v2 (v2.0.0)
+### Critères de sortie : livraison de la v2 (v2.0.0) : atteints
 
-**Code et tests atteints :** trois vues, historique et profil exacts, aucun accès aux données d'autrui (tests SQL
-en CI), v1 inchangée sans variables. **Reste pour la mise en service :** essayer la connexion Google réelle et une
-partie complète (projet Supabase et variables du dépôt créés), et fournir une politique de confidentialité publique
-(contact, mentions légales) si Google ou la loi l'exigent.
+Trois vues, historique et profil exacts, aucun accès aux données d'autrui (tests SQL
+en CI), v1 inchangée sans variables. En service : projet Supabase (toutes les migrations, activité
+régulière), connexion Google réelle et partie complète vérifiées.
 
 ### Notes de conception pour la v2
 
@@ -230,65 +229,57 @@ Un joueur construit son plateau et joue une partie complète contre l'IA aux tro
 
 ## Vers la v4 : duel en direct contre un autre joueur (étapes v3.1 à v3.7)
 
-**Objectif :** la partie de la v3, mais l'adversaire est **une autre personne**, en ligne et en
-temps réel. C'est le jeu de société, à distance.
+**Objectif :** jouer le duel de la v3 contre une vraie personne, en ligne. On invite son adversaire
+avec un lien. Un **arbitre** sur le serveur garde les deux plateaux et répond aux tirs : personne ne peut
+lire le plateau de l'autre, ni mentir.
 
-**Dépend de :** v2 (comptes, pour identifier les joueurs) et v3 (éditeur de plateau, règles du
-duel, interface du duel).
+### v3.1 Décisions d'architecture (S) : fait
 
-**Difficulté centrale : la confiance.** Chaque joueur cache son plateau, mais quelqu'un doit répondre
-aux lasers de l'autre sans révéler le plateau. Deux approches :
-- **Arbitre serveur (recommandé)** : les deux plateaux sont stockés côté serveur, inaccessibles aux
-  joueurs ; le serveur calcule chaque réponse. Comme `src/game/` est du TypeScript pur sans DOM, le
-  même code (`shoot`, `probeCell`, `isCorrect`) peut tourner dans une fonction serveur.
-- **Pair à pair avec engagement** (sans serveur de jeu) : chaque joueur publie l'empreinte de son
-  plateau au départ, répond lui-même aux questions, puis révèle son plateau à la fin pour vérifier
-  que toutes ses réponses étaient exactes. Plus léger, mais la triche n'est détectée qu'après coup.
+L'arbitre tourne dans des **Edge Functions Supabase**, avec le code de `src/game/` ; les coups arrivent en
+direct par **Supabase Realtime**. Pas de compte obligatoire : un jeton anonyme dans le navigateur identifie le
+joueur. Le duel contre l'IA reste calculé dans le navigateur (un coup Expert, jusqu'à 1,8 s sur PC, est trop
+lourd pour une Edge Function, limitée à 2 s).
 
-### v3.1 Décisions d'architecture (S)
+### v3.2 Joueurs et salles (M) : fait
 
-- Arbitre serveur ou pair à pair ; technologie temps réel (par exemple Supabase Realtime) ; compte
-  obligatoire ou invité ; coût et quotas.
+Jeton anonyme, salles rejointes par un lien, plateaux validés que l'adversaire ne peut pas lire. Un joueur
+anonyme qui se connecte à Google ne garde pas ses salles.
 
-### v3.2 Salles et invitations (M)
+### v3.3 Arbitre (L) : fait
 
-- Créer une salle (code ou lien), la rejoindre, signaler qu'on est prêt, chacun envoie son plateau
-  **sans que l'autre puisse le lire** (règles de sécurité par ligne, ou plateau écrit seulement).
-- **Fini quand :** deux comptes se retrouvent dans une salle et valident chacun leur plateau.
+L'Edge Function `arbiter` (`arbiter/`) vérifie les plateaux, répond aux tirs et aux sondes, juge les propositions et
+note chaque coup ; un coup envoyé deux fois ne compte qu'une fois. Pas encore essayée sur le vrai Supabase.
 
-### v3.3 Arbitre serveur (L)
+### v3.4 Temps réel (M) : fait
 
-- Fonction serveur qui valide un plateau (règles a à e), répond aux lasers et aux sondes, vérifie les
-  propositions, impose l'ordre des tours et tient le journal de la partie.
-- Réutilise `src/game/` tel quel ; tests partagés avec le front.
+Chaque coup arrive aussitôt chez l'autre joueur, un point montre si l'adversaire est connecté, et une coupure se rattrape
+seule. Essayé avec deux navigateurs sur une imitation locale de Supabase, pas encore sur le vrai.
 
-### v3.4 Synchronisation temps réel et tours (M)
+### v3.5 Interface (L) : fait
 
-- Canal temps réel entre les deux joueurs et l'arbitre, machine d'états de la partie, messages
-  idempotents (un message rejoué ne change rien), ordre garanti, interface qui reflète l'état serveur.
+« Duel en ligne » depuis l'accueil, lien à partager, puis la vue de jeu et l'écran de résultat du duel contre un vrai
+adversaire. Essayé avec deux navigateurs, en format ordinateur et téléphone, sur une imitation locale de Supabase ; reste
+une partie entre deux personnes sur le vrai.
 
-### v3.5 Robustesse (M)
+### v3.6 Coupures et abandon (M) : fait
 
-- Déconnexion et reprise de la partie, délai maximal par tour, abandon et victoire par forfait,
-  même compte ouvert dans deux onglets.
+On peut abandonner, une semaine sans jouer à son tour fait perdre par forfait, et une partie se retrouve après une coupure,
+un rechargement ou dans deux onglets à la fois (gemmes et notes comprises).
 
-### v3.6 Interface de la partie en direct (M)
+### v3.7 Sécurité et mise en ligne (M) : code fait, mise en ligne à faire
 
-- Réutilise l'écran de duel de la v3 : salle d'attente, état de l'adversaire (connecté, joue),
-  notification de son tour, résultat partagé.
+Une partie entière entre deux clients simulés vérifie que le plateau adverse n'arrive jamais avant la fin ; les appels sont
+limités par joueur, les salles supprimées après un an sans activité, et GitHub Actions publie l'arbitre avec le site.
 
-### v3.7 Sécurité, classement et vie privée (M)
+- **Fini quand :** la v4 est en ligne et une vraie partie a été jouée. Reste, dans cet ordre : appliquer les migrations,
+  activer la connexion anonyme, ajouter le secret `SUPABASE_ACCESS_TOKEN`, fusionner `v4` sur `main`, jouer une partie.
 
-- Tests de bout en bout avec **deux clients simulés** ; propriété vérifiée : le plateau d'un joueur
-  n'apparaît dans **aucun** message envoyé à l'autre.
-- Limitation de débit, signalement d'abus minimal, suppression des données (RGPD).
-- Optionnel : classement (Elo) et historique des parties en direct.
+### Après la v4 (optionnel)
 
-### Critères de sortie : livraison de la v4
-
-- Deux personnes jouent une partie complète en direct, sur ordinateur et téléphone.
-- Aucune fuite du plateau adverse, aucune triche possible côté client.
-- Une déconnexion ne détruit pas la partie.
+- Chronomètre par tour.
+- Historique des parties en ligne et classement.
+- Adversaire au hasard.
+- Duel contre l'IA arbitré par le serveur, pour des scores plus fiables.
 
 ---
 
@@ -347,6 +338,12 @@ Une ligne par version, dans l'ordre.
 - **v3.0.3** : onglets « Gemmes » et « Crayon » à droite, « Tir » au-dessus de la grille et « Soumettre » dessous, « Vide » par glissement (épargné par la gomme), ligne droite en bascule, encre noire et pastille « À vous » retirées, historique collé à gauche.
 - **v3.0.4** : bouton « Tir » aligné sur le bord gauche du plateau ; page Confidentialité réservée aux personnes connectées et réduite à la suppression du compte.
 - **v3.0.5** : duel : alerte quand l'IA propose la première, défaite expliquée, et sur son propre plateau seules les gemmes mal placées par l'IA sont en rouge.
+- **v3.0.6** : salles du duel en ligne (étape v3.2) : jeton anonyme, lien d'invitation, un plateau validé par joueur ; page sans bouton tant que la partie ne se joue pas.
+- **v3.0.7** : arbitre du duel en ligne (étape v3.3) : une partie complète se joue par des appels au serveur ; les plateaux validés passent par lui.
+- **v3.0.8** : temps réel du duel en ligne (étape v3.4) : les coups et la présence de l'adversaire s'affichent aussitôt.
+- **v3.0.9** : interface du duel en ligne (étape v3.5) : on joue une partie entière contre un autre joueur, depuis l'accueil.
+- **v3.0.10** : abandon et forfait après une semaine dans le duel en ligne (étape v3.6) ; deux onglets d'une même partie restent d'accord.
+- **v4.0.0** : duel en ligne complet (étape v3.7) : appels limités par joueur, salles supprimées après un an, arbitre publié par GitHub Actions, partie entière testée entre deux clients simulés.
 
 ## Questions ouvertes
 
@@ -354,8 +351,8 @@ Une ligne par version, dans l'ordre.
 - ~~Duel (v3) : règle de fin.~~ Décidé en v3.0.0 : **règle du livret** (une erreur = défaite, dernier tour au second si le premier trouve, égalité) ; variante indulgente possible via des constantes (`DUEL_RULES`, `MAX_ATTEMPTS`).
 - ~~IA (v3) : exécutée dans le navigateur~~ Décidé en v3.0.0 : oui, dans un Web Worker.
 - Duel : extensions au choix (décidé) ; l'IA y est mesurée depuis v3.0.1 (banc d'essai), reste à la régler sur de vraies parties.
-- **En direct (v4) :** arbitre serveur ou pair à pair avec engagement ? Compte obligatoire ou
-  invités ? Chronomètre par tour ?
+- ~~**En direct (v4) :** arbitre serveur ou pair à pair ? Compte obligatoire ? Chronomètre ?~~ Décidé :
+  arbitre serveur (Edge Functions Supabase), jeton anonyme sans compte obligatoire, chronomètre après la v4.
 - Soumission : une seule tentative (comme à deux joueurs, une erreur = défaite) ou
   plusieurs essais ?
 - ~~Un « sondage de case » compte-t-il dans le nombre de lasers ?~~ Décidé en v1.0.17 : oui, un seul

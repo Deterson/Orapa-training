@@ -57,6 +57,8 @@ export interface SetupModel {
   valid: boolean;
   /** Message sous le code (« Copié », « Code invalide »), vide sinon. */
   notice: string;
+  /** Duel en ligne : la barre de la salle, sous le titre. */
+  bar?: string;
 }
 
 /** Page du plateau : le joueur cache ses gemmes avant le duel. */
@@ -75,6 +77,7 @@ export function duelSetupPage(model: SetupModel): string {
     <p class="hint" role="status">${escapeHtml(model.notice)}</p>`;
   return `<article class="duel-setup">
     <h1 class="setup-title">${t.duel.setupTitle}</h1>
+    ${model.bar ?? ''}
     <div class="play is-setup">
       <section class="play-center" id="plateau" tabindex="-1" aria-label="${t.duel.setupTitle}">${editorBoardSvg(model)}</section>
       <aside class="play-side">
@@ -118,7 +121,7 @@ function aiShotSvg(board: readonly Placement[], shot: ShotRecord): string {
     return `<rect class="ai-hit" x="${x - 0.5}" y="${y - 0.5}" width="1" height="1" rx="0.25"/>`;
   };
   const ends = [shot.entry, ...(isAbsorbed(shot) || shot.exit === shot.entry ? [] : [shot.exit])];
-  return `<g class="ai-shot" tabindex="0" aria-label="Tir ${shot.n} de l'IA : ${shot.entry} → ${isAbsorbed(shot) ? 'signal perdu' : shot.exit}"><g class="ai-ray" aria-hidden="true"><polyline class="ray-outline" points="${points}"/><polyline class="ray" points="${points}" stroke="${RAY_COLOR[result.color]}"/></g>${ends.map(hit).join('')}</g>`;
+  return `<g class="ai-shot" tabindex="0" aria-label="Tir ${shot.n} de l'adversaire : ${shot.entry} → ${isAbsorbed(shot) ? 'signal perdu' : shot.exit}"><g class="ai-ray" aria-hidden="true"><polyline class="ray-outline" points="${points}"/><polyline class="ray" points="${points}" stroke="${RAY_COLOR[result.color]}"/></g>${ends.map(hit).join('')}</g>`;
 }
 
 export function ownBoardSvg(model: OwnBoardModel): string {

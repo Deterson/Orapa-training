@@ -5,11 +5,10 @@ Gameology ; édition française Miraludo). Le site génère une « mine » aléa
 gemmes cachées) et le joueur doit la reconstituer par déduction, en tirant des lasers, en
 prenant des notes et en plaçant ses propres gemmes, puis en soumettant sa solution.
 
-> Statut : **v1 livrée (v1.0.0)** ; **v3 livrée (v3.0.0)** : duel contre une IA à trois niveaux, éditeur de plateau, mode daltonien (voir « Duel contre l'IA ») ; **v2 complète côté code (v2.0.0)** : connexion Google,
+> Statut : **v4 terminée côté code (v4.0.0), mise en ligne à faire** : duel en ligne entre deux joueurs (voir « Duel en ligne ») ; **v1 livrée (v1.0.0)** ; **v3 livrée (v3.0.0)** : duel contre une IA à trois niveaux, éditeur de plateau, mode daltonien (voir « Duel contre l'IA ») ; **v2 livrée et en service (v2.0.0)** : connexion Google,
 > parties en cours et terminées enregistrées sur le compte, historique, profil, suppression du
 > compte (Supabase, [`docs/backend.md`](docs/backend.md)), barre du haut, routeur et accueil, une
-> seule partie à la fois sans compte. Reste la **mise en service** : projet Supabase, identifiant
-> Google, variables, puis un essai réel. `CLAUDE.md` et `docs/` sont la spécification.
+> seule partie à la fois sans compte. `CLAUDE.md` et `docs/` sont la spécification.
 
 ## Documentation (`docs/`)
 
@@ -27,6 +26,8 @@ prenant des notes et en plaçant ses propres gemmes, puis en soumettant sa solut
   (contenu, tailles, critères de fin). Chaque nouvelle version dans « Évolutions » tient en **une seule ligne** (une phrase,
   sauf si vraiment impossible), pour que les améliorations se suivent ; la section « État d'avancement » en
   tête de la roadmap résume ce qui est fait et ce qui reste, à tenir à jour.
+
+Domaine, hébergement ou lien avec la vitrine : lire `../gerzud.fr/ARCHITECTURE.md` (https://github.com/Deterson/gerzud.fr/blob/main/ARCHITECTURE.md).
 
 Ne pas dupliquer les règles dans ce fichier : y renvoyer.
 
@@ -101,7 +102,7 @@ Résumé ; le détail et les tableaux sont dans `docs/regles.md`.
 ## Vues du site (v2)
 
 Détail dans la section « Vues et compte » de [`docs/roadmap.md`](docs/roadmap.md). Navigation par
-l'adresse (`ui/router.ts`) : `#/` accueil (par défaut), `#/partie`, `#/duel` (plateau du joueur avant un duel), `#/regles`, `#/historique`,
+l'adresse (`ui/router.ts`) : `#/` accueil (par défaut), `#/partie`, `#/duel` (plateau du joueur avant un duel), `#/salle` et `#/salle/<code>` (duel en ligne : ses salles, puis la salle et sa partie), `#/regles`, `#/historique`,
 `#/profil`, `#/confidentialite` ; les anciennes adresses (`#regles`, `#historique`…) restent
 comprises. Un lien `?seed=…` (avec `ext=`) lance cette mine directement. `#/confidentialite` est **réservée à un
 compte connecté** (sinon retour à l'accueil, lien absent) : elle ne contient que **« Supprimer mon compte »**, avec
@@ -120,7 +121,7 @@ Pages :
 
 1. **Accueil** (`ui/home.ts`) : la partie en cours (Reprendre, Importer), la liste des
    parties en cours du compte (connecté seulement, 10 au plus), « Nouvelle partie » (fenêtre des extensions : Diamant, Corps
-   noir) et « Duel contre l'IA » (niveau et extensions, puis la page Plateau).
+   noir), « Duel contre l'IA » (niveau et extensions, puis la page Plateau) et, avec un backend, « Duel en ligne » (pastille : nombre de duels où c'est à soi de jouer).
 2. **Partie** : la vue décrite dans « Interface » ci-dessous. Sans partie, l'adresse retombe sur
    l'accueil.
 3. **Profil** (connecté) : nom Google, pourcentage de parties gagnées, moyenne de tirs avant victoire.
@@ -267,6 +268,24 @@ propriétaire), **règle du livret** (une erreur = défaite ; si le premier à j
 - **Historique** : un duel terminé entre dans l'historique du compte (colonnes `mode`, `level`, issue `draw`) et le profil montre
   ses résultats par niveau ; les statistiques d'entraînement ne comptent pas les duels. Un duel en cours n'est jamais envoyé.
 
+## Duel en ligne (v4)
+
+Règles : [`docs/regles.md`](docs/regles.md) (« Duel en ligne ») ; serveur : [`docs/backend.md`](docs/backend.md).
+
+- **Parcours** : accueil → « Duel en ligne » (`#/salle` : extensions, « Créer », ses duels) → salle (`#/salle/<code>` : lien à
+  partager, puis la page Plateau) → la partie commence, à la même adresse, quand les deux plateaux sont validés.
+- **Vue de jeu et résultat** : ceux du duel contre l'IA. `RemoteDuel` prend la place de `Duel` : une image en lecture seule de la
+  vue envoyée par l'arbitre, l'adversaire étant le camp `ai`. Un coup part à l'arbitre (`roomSync.play`) et ne s'affiche
+  qu'avec sa réponse. La barre montre l'adversaire (point vert : connecté), le tour et « Abandonner » (avec confirmation) ; en plein écran, le tour seul.
+- **Fins sans proposition** : abandon, ou forfait après une semaine sans jouer à son tour (prononcé par la base) ; le titre
+  du résultat le dit (`endingText`).
+- **La partie locale** (entraînement ou duel contre l'IA) est mise de côté pendant un duel en ligne et retrouvée en le quittant.
+  Les gemmes et les notes du joueur restent dans le navigateur, une entrée par salle (`orapa-training:rooms`), partagée
+  entre les onglets.
+- **Exploitation** : 120 appels par minute et par joueur au plus, salle supprimée après un an sans activité (par `keepalive()`).
+  `tests/onlineGame.test.ts` joue une partie entre deux clients simulés et vérifie que le plateau adverse n'arrive qu'à la fin.
+- Les duels en ligne n'entrent pas dans l'historique du compte (après la v4).
+
 ## Soumission et correction
 
 - Comparaison exacte des gemmes (type, couleur, position, orientation, face de la rouge)
@@ -313,6 +332,8 @@ src/
     boardCode.ts   # ✔ code de partage d'un plateau (encodage, décodage validé)
     duel.ts        # ✔ duel contre l'IA : deux plateaux cachés, tours, règle de fin du livret, cloisonnement
     duelSave.ts    # ✔ sauvegarde locale du duel, validation stricte
+    remoteDuel.ts  # ✔ duel en ligne dans le navigateur : la vue envoyée par l'arbitre, lue comme un `Duel`
+    onlineDuel.ts  # ✔ duel en ligne : partie rejouée depuis ses coups, vue d'un joueur (plateau adverse caché)
     ai/            # ✔ l'IA : poses.ts, belief.ts, strategy.ts, levels.ts, player.ts (ne reçoit jamais le plateau adverse)
     session.ts     # ✔ partie en cours : mine privée, tirs, sondes, soumission ; seule porte d'entrée de l'UI
     verify.ts      # ✔ correction par égalité stricte, détail gemme par gemme
@@ -345,16 +366,24 @@ src/
     historyCards.ts # ✔ cartes de l'historique : tirs et sondes (« B6 = ● »), pastilles de couleur
     scrollbar.ts   # ✔ barre de défilement légère en surimpression (historique des tirs)
     duelPanel.ts   # ✔ duel : fenêtre des options, page Plateau, plateau du joueur, indication du tour
+    roomPanel.ts   # ✔ duel en ligne : page des salles, barre de la salle et de la partie, plateau validé
     aiClient.ts    # ✔ accès à l'IA : Web Worker (aiWorker.ts) ou calcul dans la page
     colorblind.ts  # ✔ mode daltonien : choix mémorisé, palette et motifs (palette.ts)
   backend/     # v2 : Supabase (chargé à la demande, absent sans configuration)
     config.ts      # ✔ variables VITE_SUPABASE_*
-    auth.ts        # ✔ connexion Google
+    auth.ts        # ✔ connexion Google, jeton anonyme du duel en ligne
     games.ts       # ✔ enregistrement et lecture des parties (table `games`)
+    rooms.ts       # ✔ salles du duel en ligne (fonctions SQL, arbitre)
+    live.ts        # ✔ canal temps réel d'une salle : signal vide « a changé », présence
+    roomSync.ts    # ✔ salle et partie tenues à jour dans ce navigateur
     outbox.ts      # ✔ file d'envoi locale, un utilisateur par entrée
     sync.ts        # ✔ synchronisation espacée des parties en cours
     index.ts       # ✔ crée le client
   main.ts
+arbiter/       # arbitre du duel en ligne (Edge Function Supabase, moteur Deno), hors de src/ : le site ne l'importe jamais
+  handler.ts       # ✔ demandes des joueurs : état, plateau, coup
+  supabase.ts      # ✔ identité du joueur et fonctions `arbiter_…` de la base
+  main.ts          # ✔ point d'entrée, construit dans supabase/functions/ (non versionné)
 tests/         # Vitest ; helpers.ts fournit `place`, un PRNG et des dispositions aléatoires valides
 supabase/      # migrations SQL (v2) et tests de sécurité par ligne (`npm run test:db`)
 docs/          # règles du jeu, roadmap, backend
@@ -383,12 +412,14 @@ npm run lint         # ESLint
 npm run format       # Prettier (format:check pour vérifier seulement)
 npm run typecheck    # TypeScript sans émission
 npm run test:db      # tests SQL (sécurité par ligne) ; demande un Postgres, voir docs/backend.md
+npm run arbiter:build   # construit l'arbitre du duel en ligne
+npm run arbiter:deploy  # construit et publie l'arbitre sur Supabase
 npm run build        # contrôle des types + build statique dans dist/
 npm run preview      # sert dist/ comme en production
 ```
 
-La CI (`.github/workflows/ci.yml`) lance lint, format, typecheck, tests et build à chaque
-push. Le déploiement (`deploy.yml`) publie `dist/` sur GitHub Pages à chaque push sur `main`.
+La CI (`.github/workflows/ci.yml`) lance lint, format, typecheck, tests et builds (site et arbitre) à chaque
+push. Le déploiement (`deploy.yml`) publie l'arbitre sur Supabase, puis `dist/` sur GitHub Pages, à chaque push sur `main`.
 
 ### Tester sur téléphone
 
@@ -427,19 +458,21 @@ v3.1 à v3.7 la **v4**.
   connexion Google (**fait**). v1.3 Modèle de données et sécurité par utilisateur, parties en cours
   et terminées (**fait**). v1.4 Parties enregistrées et historique (**fait**). v1.5 Vue Profil (nom,
   % de victoires, moyenne de tirs avant victoire) (**fait**, historique en page séparée). v1.6 Vie
-  privée et exploitation (**fait**). Reste la mise en service (voir `docs/backend.md`).
+  privée et exploitation (**fait**). En service (voir `docs/backend.md`).
 
 **Vers la v3 : plateau personnalisé et duel contre une IA**
 
 - v2.1 Éditeur de plateau, v2.2 Modèle du duel, v2.3 IA : connaissance du plateau adverse, v2.4 IA :
   stratégie et niveaux, v2.5 Interface du duel, v2.6 Sauvegarde et historique, v2.7 Équilibrage et mode
-  daltonien : **faits** (v3.0.0). Reste la mise en service (migration SQL, réglage des niveaux sur de vraies parties).
+  daltonien : **faits** (v3.0.0, migration appliquée). Reste le réglage des niveaux sur de vraies parties.
 
 **Vers la v4 : duel en direct**
 
-- v3.1 Décisions d'architecture. v3.2 Salles et invitations. v3.3 Arbitre serveur (réutilise
-  `src/game/`). v3.4 Synchronisation temps réel et tours. v3.5 Robustesse (déconnexions, forfaits).
-  v3.6 Interface en direct. v3.7 Sécurité, classement, vie privée.
+- v3.1 Décisions d'architecture (**fait** : Edge Functions et Realtime de Supabase, jeton anonyme sans compte
+  obligatoire, IA toujours calculée dans le navigateur). v3.2 Joueurs et salles (**fait**). v3.3 Arbitre (**fait** : `arbiter/`,
+  réutilise `src/game/` ; à publier par `npm run arbiter:deploy`). v3.4 Temps réel (**fait** : signal sans contenu, le site
+  relit ensuite l'arbitre). v3.5 Interface (**fait**). v3.6 Coupures et abandon (**fait**). v3.7 Sécurité et mise en ligne
+  (code **fait**, v4.0.0 ; reste à publier, voir la roadmap).
 
 ## Questions ouvertes
 

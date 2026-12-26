@@ -97,7 +97,12 @@ describe('utilisateur du compte', () => {
 function fakeClient(initial: SupabaseUserLike | null) {
   type Callback = (event: string, session: { user: SupabaseUserLike } | null) => void;
   let callback: Callback = () => undefined;
-  const calls = { signIn: [] as unknown[], signOut: [] as unknown[], rpc: [] as string[] };
+  const calls = {
+    signIn: [] as unknown[],
+    signOut: [] as unknown[],
+    rpc: [] as string[],
+    anonymous: 0,
+  };
   let rpcError: { message: string } | null = null;
   let session = initial ? { user: initial } : null;
   const client: AuthClientLike = {
@@ -106,6 +111,13 @@ function fakeClient(initial: SupabaseUserLike | null) {
       onAuthStateChange: (cb) => {
         callback = cb;
         return { data: { subscription: { unsubscribe: () => undefined } } };
+      },
+      signInAnonymously: () => {
+        calls.anonymous++;
+        const created = { id: `anonyme-${calls.anonymous}`, is_anonymous: true };
+        session = { user: created };
+        callback('SIGNED_IN', session);
+        return Promise.resolve({ data: { user: created }, error: null });
       },
       signInWithOAuth: (options) => {
         calls.signIn.push(options);
@@ -227,5 +239,67 @@ describe('service de connexion', () => {
     await expect(auth.deleteAccount()).rejects.toThrow('refusé');
     expect(calls.signOut).toEqual([]);
     expect(auth.current()?.id).toBe('u1');
+  });
+});
+
+describe('joueur sans compte', () => {
+  const anonymous: SupabaseUserLike = { id: 'anonyme-0', is_anonymous: true };
+
+  it("n'est pas un compte : ni connecté, ni signalé à l'interface", async () => {
+    expect(toAccountUser(anonymous)).toBeNull();
+    const { client } = fakeClient(null);
+    const auth = createAuthService(client, () => 'x');
+    const listener = vi.fn();
+    auth.onChange(listener);
+    await auth.ensurePlayer();
+    expect(auth.current()).toBeNull();
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it('ne reçoit un jeton que si on le demande, puis le garde', async () => {
+    const { client, calls } = fakeClient(null);
+    const auth = createAuthService(client, () => 'x');
+    expect(await auth.player()).toBeNull();
+    expect(calls.anonymous).toBe(0);
+    expect(await auth.ensurePlayer()).toBe('anonyme-1');
+    expect(await auth.ensurePlayer()).toBe('anonyme-1');
+    expect(await auth.player()).toBe('anonyme-1');
+    expect(calls.anonymous).toBe(1);
+  });
+
+  it('un seul jeton pour deux demandes simultanées', async () => {
+    const { client, calls } = fakeClient(null);
+    const auth = createAuthService(client, () => 'x');
+    const ids = await Promise.all([auth.ensurePlayer(), auth.ensurePlayer()]);
+    expect(ids).toEqual(['anonyme-1', 'anonyme-1']);
+    expect(calls.anonymous).toBe(1);
+  });
+
+  it('un compte connecté joue sous son identité', async () => {
+    const { client, calls } = fakeClient(ada);
+    const auth = createAuthService(client, () => 'x');
+    expect(await auth.ensurePlayer()).toBe('u1');
+    expect(calls.anonymous).toBe(0);
+  });
+
+  it("une session illisible n'est pas remplacée par un nouveau jeton", async () => {
+    const { client, calls } = fakeClient(anonymous);
+    const auth = createAuthService(client, () => 'x');
+    await auth.ready();
+    client.auth.getSession = () =>
+      Promise.resolve({ data: { session: null }, error: { message: 'réseau' } });
+    await expect(auth.ensurePlayer()).rejects.toThrow('réseau');
+    expect(calls.anonymous).toBe(0);
+  });
+
+  it('signale un jeton refusé, et peut réessayer', async () => {
+    const { client } = fakeClient(null);
+    const original = client.auth.signInAnonymously;
+    client.auth.signInAnonymously = () =>
+      Promise.resolve({ data: { user: null }, error: { message: 'désactivé' } });
+    const auth = createAuthService(client, () => 'x');
+    await expect(auth.ensurePlayer()).rejects.toThrow('désactivé');
+    client.auth.signInAnonymously = original;
+    expect(await auth.ensurePlayer()).toBe('anonyme-1');
   });
 });

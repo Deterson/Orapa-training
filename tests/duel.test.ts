@@ -56,7 +56,7 @@ describe('duel : tours et questions', () => {
     duel.ask('player', { kind: 'fire', label: 'A' });
     duel.ask('ai', { kind: 'fire', label: 'B' });
     expect(duel.playerSession.shots.map((shot) => shot.entry)).toEqual(['A']);
-    expect(duel.aiQuestions.shots.map((shot) => shot.entry)).toEqual(['B']);
+    expect(duel.opponentQuestions.shots.map((shot) => shot.entry)).toEqual(['B']);
   });
 });
 
@@ -150,7 +150,7 @@ describe('duel : cloisonnement', () => {
         'shots',
       ]);
     }
-    expect(JSON.stringify(duel.aiQuestions)).not.toMatch(/orientation|placements|rotation/);
+    expect(JSON.stringify(duel.opponentQuestions)).not.toMatch(/orientation|placements|rotation/);
     expect(JSON.stringify(duel.playerSession)).toBe('{"seed":"cloison"}');
   });
 });
@@ -165,7 +165,7 @@ describe('duel : sauvegarde et graine', () => {
     expect(copy.turn).toBe(duel.turn);
     expect(copy.playerSession.shots).toEqual(duel.playerSession.shots);
     expect(copy.playerSession.probes).toEqual(duel.playerSession.probes);
-    expect(copy.aiQuestions).toEqual(duel.aiQuestions);
+    expect(copy.opponentQuestions).toEqual(duel.opponentQuestions);
     expect(copy.level).toBe('expert');
   });
 

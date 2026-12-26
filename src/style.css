@@ -1794,7 +1794,8 @@ button.danger {
   color: var(--bad);
 }
 
-.confirm button.danger {
+.confirm button.danger,
+.modal button.danger {
   background: var(--danger-solid);
   color: #fff;
 }
@@ -1865,6 +1866,15 @@ button.danger {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+}
+
+/* « Abandonner » (duel en ligne) : à la taille des pastilles, sauf au doigt. */
+@media (pointer: fine) {
+  .gamebar [data-action='ask-resign'] {
+    min-height: 0;
+    padding: 4px 10px;
+    font-size: 0.9rem;
+  }
 }
 
 /* Le plein écran n'a de sens que sur écran tactile (téléphone, tablette). */
@@ -2305,4 +2315,69 @@ button.big {
 .editor-svg .entry {
   pointer-events: none;
   cursor: default;
+}
+
+/* Duel en ligne : la barre de la salle (lien, extensions, état de l'adversaire) et son plateau validé. */
+.room-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.room-link {
+  flex: 1 1 20rem;
+  max-width: 40rem;
+}
+
+.room-board {
+  max-width: min(100%, 34rem);
+}
+
+.online-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* Adversaire connecté : point plein ; déconnecté : cercle vide (lisible sans la couleur). */
+.presence {
+  display: inline-block;
+  width: 0.6em;
+  height: 0.6em;
+  margin-right: 0.45em;
+  border: 2px solid currentcolor;
+  border-radius: 50%;
+}
+
+.presence.is-on {
+  border-color: #1f8f4e;
+  background: #1f8f4e;
+}
+
+button .badge {
+  margin: 0;
+  padding: 0 8px;
+  border-color: #1f8f4e;
+  background: #1f8f4e;
+  color: #fff;
+}
+
+/* Coup envoyé à l'arbitre, réponse attendue. */
+.is-sending .shot-bubble {
+  animation: sending 0.8s ease-in-out infinite alternate;
+}
+
+@keyframes sending {
+  to {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .is-sending .shot-bubble {
+    animation: none;
+    opacity: 0.6;
+  }
 }

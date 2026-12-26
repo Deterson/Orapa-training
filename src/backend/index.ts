@@ -3,12 +3,17 @@
  * La bibliothèque est chargée à la demande, donc un site sans configuration ne la télécharge pas.
  */
 import { type AuthService, createAuthService } from './auth';
+import { type LiveClientLike, type LiveService, createLiveService } from './live';
 import { type GamesClientLike, type GamesService, createGamesService } from './games';
+import { type RoomsClientLike, type RoomsService, createRoomsService } from './rooms';
 import { readConfig } from './config';
 
 export interface Backend {
   auth: AuthService;
   games: GamesService;
+  rooms: RoomsService;
+  /** Temps réel des salles. */
+  live: LiveService;
 }
 
 /** Adresse de retour après Google : la page sans paramètres (la partie est sauvegardée en local). */
@@ -28,6 +33,8 @@ export async function connectBackend(
     return {
       auth: createAuthService(client, returnUrl),
       games: createGamesService(client as unknown as GamesClientLike),
+      rooms: createRoomsService(client as unknown as RoomsClientLike),
+      live: createLiveService(client as unknown as LiveClientLike),
     };
   } catch {
     return null;

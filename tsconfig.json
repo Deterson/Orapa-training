@@ -14,5 +14,12 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src", "tests", "vite.config.ts", "eslint.config.js"]
+  "include": [
+    "src",
+    "arbiter",
+    "tests",
+    "vite.config.ts",
+    "vite.arbiter.config.ts",
+    "eslint.config.js"
+  ]
 }

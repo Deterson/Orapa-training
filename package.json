@@ -1,7 +1,7 @@
 {
   "name": "orapa-training",
   "private": true,
-  "version": "3.0.5",
+  "version": "4.0.0",
   "description": "Site d'entraînement au jeu de société Orapa Mine",
   "type": "module",
   "engines": {
@@ -17,7 +17,9 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "test:db": "bash supabase/tests/run.sh"
+    "test:db": "bash supabase/tests/run.sh",
+    "arbiter:build": "vite build --config vite.arbiter.config.ts",
+    "arbiter:deploy": "npm run arbiter:build && supabase functions deploy arbiter --use-api --no-verify-jwt"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
@@ -26,6 +28,7 @@
     "eslint-config-prettier": "^10.1.8",
     "globals": "^17.14.0",
     "prettier": "^3.10.1",
+    "supabase": "^3.8.0",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.72.2",
     "vite": "^8.3.8",
