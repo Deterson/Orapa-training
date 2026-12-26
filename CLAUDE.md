@@ -27,6 +27,8 @@ prenant des notes et en plaçant ses propres gemmes, puis en soumettant sa solut
   sauf si vraiment impossible), pour que les améliorations se suivent ; la section « État d'avancement » en
   tête de la roadmap résume ce qui est fait et ce qui reste, à tenir à jour.
 
+Domaine, hébergement ou lien avec la vitrine : lire `../gerzud.fr/ARCHITECTURE.md` (https://github.com/Deterson/gerzud.fr/blob/main/ARCHITECTURE.md).
+
 Ne pas dupliquer les règles dans ce fichier : y renvoyer.
 
 ## Objectif produit

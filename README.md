@@ -8,7 +8,7 @@ lisez le point de sortie et la couleur du rayon, puis reconstituez la mine par d
 Quand un doute subsiste, un laser ou la sonde d'une case le lève : si vous vous trompez, c'est que
 vous n'avez pas assez cherché.
 
-**Jouer :** https://deterson.github.io/Orapa-training/
+**Jouer :** https://orapa.gerzud.fr/
 
 ## Ce que fait la version 1
 
