@@ -24,6 +24,8 @@ const baseRoom = (seat: Seat, over: Partial<Room> = {}): Room => ({
   opponentJoined: true,
   opponentReady: true,
   board: boards[seat],
+  myTurn: false,
+  result: null,
   ...over,
 });
 
@@ -38,10 +40,13 @@ function follow(room: Room, visible = () => true) {
   const stopped = vi.fn();
   const state = vi.fn<(code: string) => Promise<Room>>(() => Promise.resolve(room));
   const game = vi.fn<(code: string) => Promise<OnlineView | null>>(() => Promise.resolve(null));
+  const play = vi.fn<(code: string, n: number, move: Move) => Promise<OnlineView>>(() =>
+    Promise.reject(new Error('réseau')),
+  );
   const submitBoard = vi.fn<(code: string) => Promise<Room>>(() => Promise.resolve(room));
   const seen: RoomSnapshot[] = [];
   const sync = createRoomSync({
-    rooms: { state, game, submitBoard },
+    rooms: { state, game, submitBoard, play },
     live: {
       watch: (_code, _seat, given) => {
         handlers = given;
@@ -52,7 +57,7 @@ function follow(room: Room, visible = () => true) {
     onChange: (snapshot) => seen.push(snapshot),
     visible,
   });
-  return { sync, state, game, submitBoard, seen, stopped, live: handlers! as LiveHandlers };
+  return { sync, state, game, submitBoard, play, seen, stopped, live: handlers! as LiveHandlers };
 }
 
 /** Les vues d'une partie après 0, 1, 2… coups, pour l'hôte. */
@@ -170,6 +175,30 @@ describe('synchronisation d’une salle', () => {
     sync.stop();
   });
 
+  it('joue le coup suivant, et montre aussitôt la réponse', async () => {
+    const [start, one] = views(fire('A')) as [OnlineView, OnlineView];
+    const { sync, game, play } = follow(baseRoom('host'));
+    game.mockResolvedValue(start);
+    await sync.refresh();
+    play.mockResolvedValue(one);
+    await sync.play(fire('A'));
+    expect(play).toHaveBeenCalledWith(CODE, 1, fire('A'));
+    expect(sync.current.game).toEqual(one);
+    sync.stop();
+  });
+
+  it('un coup passé dont la réponse s’est perdue n’est pas une erreur ; un coup non reçu, si', async () => {
+    const [start, one] = views(fire('A')) as [OnlineView, OnlineView];
+    const { sync, game } = follow(baseRoom('host'));
+    game.mockResolvedValue(start);
+    await sync.refresh();
+    await expect(sync.play(fire('A'))).rejects.toThrow('réseau');
+    game.mockResolvedValue(one);
+    await sync.play(fire('A'));
+    expect(sync.current.game).toEqual(one);
+    sync.stop();
+  });
+
   it('suit la présence de l’adversaire, inconnue sans canal', () => {
     const { sync, live } = follow(baseRoom('host'));
     live.connected(true);
@@ -221,6 +250,7 @@ describe('synchronisation d’une salle', () => {
             return view;
           },
           submitBoard: () => Promise.resolve(baseRoom(seat)),
+          play: () => Promise.reject(new Error('non joué ici')),
         },
         live: {
           watch: (_code, _seat, handlers) => {

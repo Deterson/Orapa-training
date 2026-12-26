@@ -20,6 +20,8 @@ import { AI_LEVELS, type AiLevel, Duel } from '../game/duel';
 import { DUEL_SAVE_VERSION, type DuelSaveData } from '../game/duelSave';
 import { decodeBoard } from '../game/boardCode';
 import { randomVisibleLayout } from '../game/generate';
+import type { Move, OnlineView } from '../game/onlineDuel';
+import { RemoteDuel, type RemoteSession } from '../game/remoteDuel';
 import { GameSession, type ProbeRecord, type ShotRecord } from '../game/session';
 import { SAVE_VERSION, type SaveData } from '../game/save';
 import { compareSolution } from '../game/verify';
@@ -102,7 +104,7 @@ import { type DeletionStep, privacyPage } from './privacy';
 import { profilePage } from './profile';
 import { historyPage, isHistoryFilter, isHistorySort, pageCount } from './history';
 import { rulesPage } from './rules';
-import { browserDuelStore, browserSaveStore } from './storage';
+import { browserDuelStore, browserRoomDrafts, browserSaveStore } from './storage';
 import { t } from './strings';
 import { type AiClient, type AiDecision, createAiClient } from './aiClient';
 import {
@@ -119,13 +121,21 @@ import {
 } from './duelPanel';
 import { type ImmersiveTool, immersiveBoardSvg } from './immersiveBoard';
 import { gemOrigin, gemSize, trayHtml } from './solutionBoard';
-import { roomBarHtml, roomBoardPage, roomProblemPage, roomsPage } from './roomPanel';
+import {
+  onlineBarHtml,
+  roomBarHtml,
+  roomBoardPage,
+  roomProblemPage,
+  roomsPage,
+  turnChip,
+} from './roomPanel';
 
 type Phase = 'idle' | 'loading' | 'options' | 'ready' | 'error';
 /** Fenêtre modale ouverte : « Nouvelle partie » sans compte alors qu'une partie est en cours (elle serait perdue). */
 type Ask = { kind: 'replace'; next: 'training' | 'duel' };
 /** Infobulle temporaire, en bas de l'écran : « signal perdu », ou résumé d'un tir déjà fait (son numéro). */
-type Toast = { kind: 'lost' } | { kind: 'recap'; n: number } | { kind: 'wait' };
+type Toast =
+  { kind: 'lost' } | { kind: 'recap'; n: number } | { kind: 'wait' } | { kind: 'failed' };
 
 /** Plateau en construction (duel contre l'IA ou en ligne). */
 interface BoardDraft {
@@ -141,16 +151,19 @@ interface RoomState {
   /** Salle et partie tenues à jour ; null tant que la salle n'est pas ouverte. */
   sync: RoomSync | null;
   draft: BoardDraft | null;
-  /** Le plateau part au serveur. */
+  /** Le plateau ou un coup part au serveur. */
   sending: boolean;
   copied: boolean;
 }
+
+/** La partie affichée : jouée ici, ou chez l'arbitre du duel en ligne. */
+type PlaySession = GameSession | RemoteSession;
 
 interface State {
   phase: Phase;
   /** Page affichée : la partie, les règles (« #regles ») ou l'historique (« #historique »). */
   view: View;
-  session: GameSession | null;
+  session: PlaySession | null;
   /** Tir mis en avant dans l'historique. */
   /** Tir au laser sélectionné dans l'historique (reste en avant jusqu'à ce qu'on le reclique). */
   selected: number | null;
@@ -192,8 +205,11 @@ interface State {
   confirm: 'submit' | null;
   /** Choix des extensions en cours (fenêtre de début de partie) ; null quand elle est fermée. */
   choose: Extensions | null;
-  /** Duel en cours (la session est alors celle du joueur : `duel.playerSession`) ; null en entraînement. */
-  duel: Duel | null;
+  /**
+   * Duel en cours (la session est alors celle du joueur : `duel.playerSession`) ; null en entraînement. Un duel
+   * en ligne n'y est que pendant qu'il est affiché (voir `showOnlineGame`).
+   */
+  duel: Duel | RemoteDuel | null;
   /** IA du duel (Web Worker) ; arrêtée quand le duel se termine ou est remplacé. */
   ai: AiClient | null;
   /** L'IA réfléchit : le joueur attend son tour. */
@@ -250,6 +266,12 @@ interface State {
   /** Suppression du compte (page Confidentialité). */
   deletion: DeletionStep;
 }
+
+/** La partie de ce navigateur, mise de côté pendant qu'un duel en ligne est affiché. */
+type LocalPlay = Pick<
+  State,
+  'phase' | 'session' | 'solution' | 'notes' | 'duel' | 'ai' | 'game' | 'recorded'
+>;
 
 const HISTORY_PAGE_SIZE = 20;
 
@@ -442,6 +464,18 @@ export function startApp(
   const store = browserSaveStore();
   const duelStore = browserDuelStore();
   const outbox = browserOutbox();
+  const roomDrafts = browserRoomDrafts();
+
+  let parked: LocalPlay | null = null;
+  /** La partie de ce navigateur, même pendant qu'un duel en ligne est affiché. */
+  const localPlay = (): LocalPlay => parked ?? state;
+  /** Le duel en ligne affiché, ou null. */
+  const remoteDuel = (): RemoteDuel | null =>
+    state.duel instanceof RemoteDuel ? state.duel : null;
+  /** La vue de jeu est affichée : une partie de ce navigateur, ou un duel en ligne. */
+  const onPlayPage = (): boolean => state.view === 'game' || remoteDuel() !== null;
+  /** Un coup est parti chez l'arbitre, sa réponse n'est pas revenue. */
+  const awaitingArbiter = (): boolean => remoteDuel() !== null && state.room?.sending === true;
 
   /**
    * Dernier tir (ou sonde) de chaque camp, à animer : seulement au premier affichage. Un affichage suivant (clic sur
@@ -460,7 +494,7 @@ export function startApp(
   // ---------- Affichage ----------
 
   /** Colonne de gauche : compteur de tirs, historique des tirs (pastilles seules) et sondes. */
-  const historyPanel = (session: GameSession | null): string => {
+  const historyPanel = (session: PlaySession | null): string => {
     const shots = session?.shots ?? [];
     const count = session?.shotCount ?? 0;
     // Au résultat, les tirs que la proposition du joueur ne reproduit pas sont entourés de rouge.
@@ -512,14 +546,14 @@ export function startApp(
     if (!duel) return '';
     return ownBoardHtml({
       board: duel.ownBoard,
-      shots: duel.aiQuestions.shots,
-      probes: duel.aiQuestions.probes,
+      shots: duel.opponentQuestions.shots,
+      probes: duel.opponentQuestions.probes,
       fresh: visibleAiFresh(),
     });
   };
 
   /** Colonne de droite : onglets « Gemmes » et « Crayon » ; en duel, le plateau du joueur dessous. */
-  const sidePanel = (session: GameSession): string => {
+  const sidePanel = (session: PlaySession): string => {
     const issues = solutionIssues(state.solution);
     const matches = compareWithShots(state.solution, session.shots);
     const matching = [...matches.values()].filter(Boolean).length;
@@ -584,7 +618,7 @@ export function startApp(
       </div>`;
   };
 
-  const duelResultTitle = (duel: Duel): string =>
+  const duelResultTitle = (duel: Duel | RemoteDuel): string =>
     duelOutcomeText(duel.status, duel.reveal().guesses.player !== null);
 
   /** Duel : alerte tant que le joueur doit répondre à la proposition de l'IA. */
@@ -595,15 +629,16 @@ export function startApp(
    * (détail dans l'historique) ; en vignette à droite, le plateau du joueur avec les questions et la
    * proposition de l'IA. Toucher la vignette intervertit les deux.
    */
-  const duelResultPanel = (duel: Duel, session: GameSession): string => {
+  const duelResultPanel = (duel: Duel | RemoteDuel, session: PlaySession): string => {
     const revealed = duel.reveal();
     const status = duel.status;
     const proposal = revealed.guesses.player ?? placedGems(state.solution);
     const diffs = compareSolution(revealed.ai, proposal);
     const selectedShot = session.shots.find((shot) => shot.n === state.selected);
-    const aiShots = duel.aiQuestions.shots.length + duel.aiQuestions.probes.length;
+    const online = duel instanceof RemoteDuel;
+    const theirShots = duel.opponentQuestions.shots.length + duel.opponentQuestions.probes.length;
     const ai = {
-      title: t.duel.aiBoard,
+      title: online ? t.online.theirBoard : t.duel.aiBoard,
       svg: resultBoardSvg(diffs, {
         shots: session.shots,
         probes: session.probes,
@@ -617,27 +652,31 @@ export function startApp(
       title: t.duel.ownBoard,
       svg: ownBoardSvg({
         board: revealed.player,
-        shots: duel.aiQuestions.shots,
-        probes: duel.aiQuestions.probes,
+        shots: duel.opponentQuestions.shots,
+        probes: duel.opponentQuestions.probes,
         fresh: { shot: null, probe: null },
         guess: revealed.guesses.ai,
       }),
     };
     const [main, thumb] = state.resultSwapped ? [own, ai] : [ai, own];
+    const meta =
+      session instanceof GameSession
+        ? `IA ${theirShots} · ${formatTime(session.elapsedMs())}`
+        : `${t.online.opponent} ${theirShots}`;
     return `
       <div class="result is-${status}">
         <h2>${duelResultTitle(duel)}</h2>
-        <p class="result-meta">${session.shotCount} tir${plural(session.shotCount, '', 's')} · IA ${aiShots} · ${formatTime(session.elapsedMs())}</p>
+        <p class="result-meta">${session.shotCount} tir${plural(session.shotCount, '', 's')} · ${meta}</p>
         ${duelBoardsHtml(main, thumb)}
         ${state.explored ? `<p class="hypo">${outcomeHtml(state.explored)}</p>` : ''}
         <div class="actions">
-          <button type="button" data-action="new-duel">${t.duel.start}</button>
+          <button type="button" data-action="${online ? 'open-rooms' : 'new-duel'}">${online ? t.online.title : t.duel.start}</button>
         </div>
       </div>`;
   };
 
   /** « Soumettre » (vert), avec confirmation car l'action est définitive. */
-  const actionsPanel = (session: GameSession): string => {
+  const actionsPanel = (session: PlaySession): string => {
     if (session.finished) return '';
     if (state.confirm === 'submit') {
       return `<div class="confirm" role="alertdialog" aria-label="Confirmer"><p>Soumettre ?</p><div class="actions"><button type="button" class="submit-btn" data-action="confirm-submit">${t.actions.submit}</button><button type="button" class="ghost" data-action="cancel-confirm">${t.modal.cancel}</button></div></div>`;
@@ -669,6 +708,8 @@ export function startApp(
     if (state.toast.kind === 'recap') return recapToast(state.toast.n);
     if (state.toast.kind === 'wait')
       return `<div class="toast" role="status"><span>${t.duel.wait}</span></div>`;
+    if (state.toast.kind === 'failed')
+      return `<div class="toast" role="alert"><span>${t.online.sendFailed}</span></div>`;
     return `<div class="toast" role="status">${lostSignalHtml()}<span>${t.lostSignal}</span></div>`;
   };
 
@@ -732,7 +773,7 @@ export function startApp(
   /** Sauvegarde locale du duel en cours : le duel (les deux plateaux, les questions), la proposition et les notes. */
   const persistDuel = (): void => {
     const { duel, game } = state;
-    if (state.phase !== 'ready' || !duel || duel.over) return;
+    if (state.phase !== 'ready' || !(duel instanceof Duel) || duel.over) return;
     const save: DuelSaveData = {
       version: DUEL_SAVE_VERSION,
       savedAt: Date.now(),
@@ -744,15 +785,25 @@ export function startApp(
     duelStore.save(save);
   };
 
+  /** Duel en ligne : la partie est chez l'arbitre ; les gemmes posées et les notes restent dans ce navigateur. */
+  const persistOnline = (): void => {
+    if (!state.room || !remoteDuel() || state.session?.finished) return;
+    roomDrafts.save(state.room.code, 'play', {
+      solution: state.solution,
+      notes: state.notes.present,
+    });
+  };
+
   /**
    * Sauvegarde automatique de la partie en cours (rien à sauvegarder une fois terminée), et, si elle
    * est reliée au compte, signalement de sa dernière version au module de synchronisation (qui espace
    * les envois et n'envoie que ce qui a changé).
    */
   const persist = (): void => {
+    if (remoteDuel()) return persistOnline();
     if (state.duel) return persistDuel();
     const { session, game } = state;
-    if (state.phase !== 'ready' || !session || session.finished) return;
+    if (state.phase !== 'ready' || !(session instanceof GameSession) || session.finished) return;
     const synced = game?.synced === true && state.account !== null;
     const save: SaveData = {
       version: SAVE_VERSION,
@@ -775,7 +826,7 @@ export function startApp(
   const syncClock = (): void => {
     const session = state.session;
     if (!session) return;
-    if (state.view === 'game' && document.visibilityState === 'visible') session.resume();
+    if (onPlayPage() && document.visibilityState === 'visible') session.resume();
     else session.pause();
   };
 
@@ -784,18 +835,20 @@ export function startApp(
     `<button type="button" class="tool" data-itool="${tool}" aria-pressed="${state.itool === tool}"${extra}>${label}</button>`;
 
   /** Colonne d'outils à droite de la grille en plein écran. */
-  const immersiveHud = (session: GameSession): string => {
+  const immersiveHud = (session: PlaySession): string => {
     const inks = INKS.map(
       (name) =>
         `<button type="button" class="ink" data-ink="${name}" aria-pressed="${state.ink === name}" aria-label="Encre ${INK_LABEL[name]}"><span style="background:${INK_COLOR[name]}" aria-hidden="true"></span></button>`,
     ).join('');
     const count = session.shotCount;
+    const online = remoteDuel();
     return `
       <aside class="immersive-hud" aria-label="Outils">
         <div class="hud-top">
           <button type="button" class="ghost" data-action="exit-immersive" aria-label="Quitter le plein écran">✕</button>
           <span class="hud-meta"><b>${count}</b> tir${plural(count, '', 's')}</span>
         </div>
+        ${online ? turnChip(online.view) : ''}
         ${duelAlert()}
         <div class="hud-grid">
           ${hudTool('move', 'Jouer')}
@@ -812,7 +865,7 @@ export function startApp(
       </aside>`;
   };
 
-  const renderImmersive = (session: GameSession): void => {
+  const renderImmersive = (session: PlaySession): void => {
     const board = immersiveBoardSvg({
       solution: state.solution,
       selected: state.selectedGem,
@@ -872,7 +925,7 @@ export function startApp(
     const { sync, draft } = current ?? {};
     if (!current || !sync) return `<p class="placeholder" role="status">${t.history.loading}</p>`;
     const bar = roomBar(current, sync);
-    if (sync.current.room.board) return roomBoardPage(bar, sync.current);
+    if (sync.current.room.board) return roomBoardPage(bar, sync.current.room.board);
     if (!draft) return '';
     return duelSetupPage({
       solution: draft.solution,
@@ -899,12 +952,12 @@ export function startApp(
       ${toastHtml()}
       ${modal()}`;
 
-  const homeGame = (session: GameSession) => ({
+  const homeGame = (session: PlaySession) => ({
     seed: session.seed,
     extensions: extensionsLabel(session.gems),
     shots: session.shotCount,
     // Le duel ne montre jamais sa graine : elle donne le plateau de l'IA.
-    ...(state.duel ? { duel: t.duel.levels[state.duel.level] } : {}),
+    ...(state.duel instanceof Duel ? { duel: t.duel.levels[state.duel.level] } : {}),
   });
 
   /** C'est au joueur de poser une question : pas de duel, ou son tour, l'IA n'est pas en train de jouer. */
@@ -912,25 +965,28 @@ export function startApp(
     const { duel } = state;
     return (
       !duel ||
-      (duel.turn === 'player' && !state.aiThinking && !duel.over && duel.lastTurnOf !== 'player')
+      (duel.turn === 'player' &&
+        !state.aiThinking &&
+        !awaitingArbiter() &&
+        !duel.over &&
+        duel.lastTurnOf !== 'player')
     );
   };
 
   /** Le joueur peut proposer son plateau : en duel, seulement à son tour (dernier tour compris). */
   const canPlayerPropose = (): boolean => {
     const { duel } = state;
-    return !duel || (duel.turn === 'player' && !state.aiThinking && !duel.over);
+    return (
+      !duel || (duel.turn === 'player' && !state.aiThinking && !awaitingArbiter() && !duel.over)
+    );
   };
 
   const render = (): void => {
     syncClock();
-    document.documentElement.classList.toggle(
-      'is-immersive',
-      state.immersive && state.view === 'game',
-    );
+    document.documentElement.classList.toggle('is-immersive', state.immersive && onPlayPage());
     if (
       state.immersive &&
-      state.view === 'game' &&
+      onPlayPage() &&
       state.phase === 'ready' &&
       state.session &&
       !state.session.finished
@@ -977,11 +1033,12 @@ export function startApp(
       // Pas de plateau en construction (adresse ouverte à froid) : on retombe sur l'accueil.
       state.view = 'home';
     }
-    if (state.view === 'rooms' || state.view === 'room') {
+    if (state.view === 'rooms' || (state.view === 'room' && !remoteDuel())) {
       if (state.backend || accountsExpected) {
         root.innerHTML = page(
           state.view === 'room' ? roomBody(state.room) : roomsPage(state.rooms),
         );
+        persistRoomBoard();
         return;
       }
       // Site sans backend : pas de duel en ligne, on retombe sur l'accueil.
@@ -1039,6 +1096,10 @@ export function startApp(
               updatedAt: game.updatedAt,
             })),
           othersStatus: state.playing.status,
+          online:
+            state.backend || accountsExpected
+              ? state.rooms.rooms.filter((room) => room.myTurn).length
+              : null,
           limitReached: limitReached(),
         }),
       );
@@ -1057,7 +1118,7 @@ export function startApp(
       center = showsResult
         ? state.duel
           ? duelResultPanel(state.duel, session)
-          : resultPanel(session)
+          : resultPanel(session as GameSession)
         : `${fireBarHtml(state.tool, session.finished)}${playBoardSvg({
             solution: state.solution,
             selected: state.selectedGem,
@@ -1089,16 +1150,18 @@ export function startApp(
     const gameBar = `
         <div class="gamebar">
           ${
-            state.duel
-              ? duelBarHtml({
-                  level: state.duel.level,
-                  turn: state.duel.turn,
-                  over: state.duel.over,
-                  playerLastTurn: state.duel.lastTurnOf === 'player',
-                  aiLastTurn: state.duel.lastTurnOf === 'ai',
-                  thinking: state.aiThinking,
-                })
-              : `<code class="seed" title="Graine">${session ? escapeHtml(session.seed) : '…'}</code>`
+            state.duel instanceof RemoteDuel
+              ? onlineBar()
+              : state.duel
+                ? duelBarHtml({
+                    level: state.duel.level,
+                    turn: state.duel.turn,
+                    over: state.duel.over,
+                    playerLastTurn: state.duel.lastTurnOf === 'player',
+                    aiLastTurn: state.duel.lastTurnOf === 'ai',
+                    thinking: state.aiThinking,
+                  })
+                : `<code class="seed" title="Graine">${session ? escapeHtml(session.seed) : '…'}</code>`
           }${
             extensions
               ? `
@@ -1114,7 +1177,7 @@ export function startApp(
     root.innerHTML = page(
       `${gameBar}
         ${store.available ? '' : `<p class="warning" role="status">${t.hints.storageOff}</p>`}
-        <div class="play${showsResult ? (state.duel ? ' is-result is-duel' : ' is-result') : ''}">
+        <div class="play${showsResult ? (state.duel ? ' is-result is-duel' : ' is-result') : ''}${awaitingArbiter() ? ' is-sending' : ''}">
           ${historyPanel(session)}
           <section class="play-center" id="plateau" tabindex="-1" aria-label="Plateau">
             ${center}
@@ -1145,11 +1208,16 @@ export function startApp(
     if (view === 'history') loadHistory();
     if (view === 'profile') loadProfile();
     if (view === 'home') loadPlayingList();
-    if (view === 'rooms') loadRooms();
+    if (view === 'home' || view === 'rooms') loadRooms();
     if (view === 'room') openRoom();
     else closeRoom();
     render();
     if (view !== 'game') window.scrollTo(0, 0);
+    // De retour d'un duel en ligne : l'IA reprend son tour dans le duel mis de côté.
+    if (view !== 'room') {
+      void playAi();
+      prepareAi();
+    }
   };
 
   /** Va à une page et met son adresse dans la barre du navigateur (le bouton Retour marche). */
@@ -1295,7 +1363,7 @@ export function startApp(
     question: { kind: 'fire' | 'probe'; label: string },
   ): ShotRecord | ProbeRecord =>
     // Une question déjà posée ne coûte rien et ne passe pas le tour : la session redonne la même réponse.
-    state.duel && !state.duel.isFree('player', question)
+    state.duel instanceof Duel && !state.duel.isFree('player', question)
       ? state.duel.ask('player', question)
       : question.kind === 'fire'
         ? session.fire(question.label)
@@ -1317,7 +1385,7 @@ export function startApp(
    */
   const prepareAi = (): void => {
     const { duel, ai } = state;
-    if (!duel || !ai || duel.over || duel.turn === 'ai') return;
+    if (!(duel instanceof Duel) || !ai || duel.over || duel.turn === 'ai') return;
     const knowledge = duel.knowledge('ai');
     if (knowledge.lastTurn) return;
     const known = knownCount(knowledge);
@@ -1328,13 +1396,25 @@ export function startApp(
     aiPlan = { ai, known, decision };
   };
 
+  /** Retient la dernière question de l'adversaire le temps de son animation sur le plateau du joueur. */
+  const markAiFresh = (record: ShotRecord | ProbeRecord): void => {
+    state.aiFresh =
+      'exit' in record ? { shot: record.n, probe: null } : { shot: null, probe: record.cell };
+    state.aiFreshShown = false;
+    window.clearTimeout(aiFreshTimer);
+    aiFreshTimer = window.setTimeout(() => {
+      state.aiFresh = { shot: null, probe: null };
+    }, 1000);
+  };
+
   /**
    * Le tour de l'IA : elle réfléchit dans un Web Worker, attend un délai de rythme humain, puis pose sa question ou
    * fait sa proposition. Le joueur ne peut rien tirer en attendant (mais il peut placer ses gemmes et noter).
    */
   const playAi = async (retried = false): Promise<void> => {
     const { duel, ai } = state;
-    if (!duel || !ai || duel.over || duel.turn !== 'ai' || (state.aiThinking && !retried)) return;
+    if (!(duel instanceof Duel) || !ai || duel.over || duel.turn !== 'ai') return;
+    if (state.aiThinking && !retried) return;
     const run = ++aiRun;
     state.aiThinking = true;
     // Seule la pastille du tour change : un affichage complet relancerait l'animation du tir qui vient d'être fait.
@@ -1371,14 +1451,7 @@ export function startApp(
         state.notice = duel.over ? duelResultTitle(duel) : '';
       } else {
         const record = duel.ask('ai', move);
-        const fresh =
-          'exit' in record ? { shot: record.n, probe: null } : { shot: null, probe: record.cell };
-        state.aiFresh = fresh;
-        state.aiFreshShown = false;
-        window.clearTimeout(aiFreshTimer);
-        aiFreshTimer = window.setTimeout(() => {
-          state.aiFresh = { shot: null, probe: null };
-        }, 1000);
+        markAiFresh(record);
         state.notice = `${t.duel.aiTurn.replace('…', '')} ${move.label}`;
       }
       state.aiThinking = false;
@@ -1419,6 +1492,7 @@ export function startApp(
       showToast({ kind: 'wait' });
       return render();
     }
+    if (!(state.session instanceof GameSession)) return;
     const shot = ask(state.session, { kind: 'fire', label }) as ShotRecord;
     state.notice = describe(shot);
     markFresh({ shot: shot.n, probe: null });
@@ -1436,8 +1510,10 @@ export function startApp(
       return render();
     }
     try {
-      const known = session.probes.some((probe) => probe.cell === label);
-      const record = ask(session, { kind: 'probe', label }) as ProbeRecord;
+      const known = session.probes.find((probe) => probe.cell === label);
+      if (!known && !(session instanceof GameSession)) return;
+      const record =
+        known ?? (ask(session as GameSession, { kind: 'probe', label }) as ProbeRecord);
       state.notice = `${record.cell} : ${t.probe[record.content]}`;
       if (!known) markFresh({ shot: null, probe: record.cell });
       if (record.content === 'black') showLostSignal();
@@ -1509,8 +1585,9 @@ export function startApp(
     if (result.sent > 0 && state.view === 'history') loadHistory();
     if (result.sent > 0 && state.view === 'profile') loadProfile();
     if (result.sent > 0 && state.view === 'home') loadPlayingList();
-    if (state.recorded === 'pending' && state.game && !outbox.has(account.id, state.game.id)) {
-      state.recorded = 'saved';
+    const local = localPlay();
+    if (local.recorded === 'pending' && local.game && !outbox.has(account.id, local.game.id)) {
+      local.recorded = 'saved';
       render();
     }
   };
@@ -1518,7 +1595,9 @@ export function startApp(
   /** Met la partie terminée en file d'envoi (connecté seulement) puis tente l'envoi. */
   const recordGame = (): void => {
     const { session, game, account, backend } = state;
-    if (!session?.finished || !game || !account || !backend) return;
+    if (!(session instanceof GameSession) || !session.finished) return;
+    if (!game || !account || !backend) return;
+    const duel = state.duel instanceof Duel ? state.duel : null;
     try {
       const record = buildRecord({
         id: game.id,
@@ -1527,14 +1606,12 @@ export function startApp(
         startedAt: game.startedAt,
         endedAt: Date.now(),
         // Duel : la proposition faite au moment du duel (aucune si l'IA a trouvé la première) et son issue.
-        submission: state.duel
-          ? [...(state.duel.reveal().guesses.player ?? [])]
-          : placedGems(state.solution),
-        ...(state.duel
+        submission: duel ? [...(duel.reveal().guesses.player ?? [])] : placedGems(state.solution),
+        ...(duel
           ? {
               duel: {
-                level: state.duel.level,
-                outcome: state.duel.status as 'won' | 'lost' | 'draw',
+                level: duel.level,
+                outcome: duel.status as 'won' | 'lost' | 'draw',
               },
             }
           : {}),
@@ -1902,7 +1979,7 @@ export function startApp(
       } catch {
         state.rooms = { ...state.rooms, notice: t.online.failed };
       }
-      if (state.view === 'rooms') render();
+      if (state.view === 'rooms' || state.view === 'home') render();
     })();
   };
 
@@ -1928,10 +2005,143 @@ export function startApp(
     }
   };
 
-  /** La salle n'est plus affichée : on ne l'écoute plus. Un plateau commencé reste en mémoire. */
+  /** Aucun tir, aucune gemme ni aucun outil en main : une autre partie prend la place à l'écran. */
+  const resetPlay = (): void => {
+    state.selected = null;
+    state.selectedProbe = null;
+    state.selectedGem = null;
+    state.hypothesis = null;
+    state.explored = null;
+    state.ask = null;
+    state.pending = null;
+    state.fresh = { shot: null, probe: null };
+    state.aiFresh = { shot: null, probe: null };
+    state.confirm = null;
+    state.aiThinking = false;
+    resetTools();
+  };
+
+  /** Ce qu'une nouvelle image de la partie apporte : la dernière réponse au joueur, la dernière question adverse. */
+  const announceMoves = (before: RemoteDuel, after: RemoteDuel): void => {
+    const newest = (
+      old: RemoteDuel['opponentQuestions'],
+      next: RemoteDuel['opponentQuestions'],
+    ): ShotRecord | ProbeRecord | undefined =>
+      next.shots.length > old.shots.length
+        ? next.shots.at(-1)
+        : next.probes.length > old.probes.length
+          ? next.probes.at(-1)
+          : undefined;
+    const theirs = newest(before.opponentQuestions, after.opponentQuestions);
+    if (theirs) {
+      markAiFresh(theirs);
+      state.notice = `${t.online.opponent} : ${'exit' in theirs ? theirs.entry : theirs.cell}`;
+    }
+    const mine = newest(before.playerSession, after.playerSession);
+    if (!mine) return;
+    if ('exit' in mine) {
+      markFresh({ shot: mine.n, probe: null });
+      state.notice = describe(mine);
+      if (isAbsorbed(mine)) showLostSignal();
+    } else {
+      markFresh({ shot: null, probe: mine.cell });
+      state.notice = `${mine.cell} : ${t.probe[mine.content]}`;
+      if (mine.content === 'black') showLostSignal();
+    }
+  };
+
+  /**
+   * Met un duel en ligne à l'écran, ou sa nouvelle image. La vue de jeu est la même que pour les autres parties :
+   * celle de ce navigateur est mise de côté, et revient dès qu'on quitte la salle (`closeRoom`).
+   */
+  const showOnlineGame = (code: string, view: OnlineView): void => {
+    const before = remoteDuel();
+    const duel = new RemoteDuel(code, view);
+    if (before === null) {
+      persist();
+      const { phase, session, solution, notes, duel: local, ai, game, recorded } = state;
+      parked = { phase, session, solution, notes, duel: local, ai, game, recorded };
+      const draft = roomDrafts.load(code, 'play', duel.gems);
+      state.solution = draft?.solution ?? emptySolution(duel.gems);
+      state.notes = newHistory(draft?.notes);
+      state.phase = 'ready';
+      state.ai = null;
+      state.game = null;
+      state.recorded = null;
+      resetPlay();
+    }
+    state.duel = duel;
+    state.session = duel.playerSession;
+    if (before) announceMoves(before, duel);
+    if (!duel.over || before?.over) return;
+    leaveImmersive();
+    resetPlay();
+    state.resultSwapped = false;
+    // Sur un autre appareil, la proposition n'est connue que par l'arbitre.
+    if (view.guess) state.solution = solutionFromPlacements(view.guess, duel.gems);
+    state.notice = duelResultTitle(duel);
+  };
+
+  /** La salle n'est plus affichée : on ne l'écoute plus, et la partie de ce navigateur reprend sa place. */
   const closeRoom = (): void => {
     state.room?.sync?.stop();
     if (state.room) state.room.sync = null;
+    if (parked === null) return;
+    persist();
+    leaveImmersive();
+    Object.assign(state, parked);
+    parked = null;
+    resetPlay();
+  };
+
+  /** La salle a changé : la barre seule, ou toute la page. */
+  const updateRoom = (current: RoomState): void => {
+    if (state.view !== 'room' || state.room !== current || !current.sync || current.sending) return;
+    const { room, game } = current.sync.current;
+    if (game && game !== remoteDuel()?.view) {
+      showOnlineGame(current.code, game);
+      // Un geste en cours (gemme, crayon) garde son dessin : il réaffiche la page en finissant.
+      if (!gesturing || game.status !== 'playing') render();
+    } else if (!game && room.board) {
+      render();
+    } else {
+      // Plateau en construction, ou seulement la présence de l'adversaire.
+      refreshRoomBar();
+    }
+  };
+
+  /** Envoie un coup à l'arbitre, puis montre sa réponse. */
+  const playOnline = async (move: Move): Promise<void> => {
+    const { room: current } = state;
+    if (!current?.sync || current.sending) return;
+    current.sending = true;
+    render();
+    let failed = false;
+    try {
+      await current.sync.play(move);
+    } catch {
+      failed = true;
+    }
+    current.sending = false;
+    if (state.view !== 'room' || state.room !== current) return;
+    state.pending = null;
+    if (failed) showToast({ kind: 'failed' });
+    const before = remoteDuel();
+    updateRoom(current);
+    // Un second affichage effacerait l'animation de la réponse.
+    if (remoteDuel() === before) render();
+  };
+
+  /** Le plateau en construction reste dans ce navigateur jusqu'à sa validation. */
+  const persistRoomBoard = (): void => {
+    const draft = state.view === 'room' ? draftInUse() : null;
+    if (!draft || !state.room) return;
+    roomDrafts.save(state.room.code, 'board', { solution: draft.solution, notes: emptyNotes() });
+  };
+
+  const onlineBar = (): string => {
+    const current = state.room?.sync?.current;
+    return current ? onlineBarHtml(current) : '';
   };
 
   /** La salle de l'adresse : on la rejoint, ou on la retrouve. Un plateau commencé dans cette salle est gardé. */
@@ -1961,17 +2171,14 @@ export function startApp(
           rooms: backend.rooms,
           live: backend.live,
           room,
-          onChange: ({ room: { board } }) => {
-            // Pendant l'envoi, `submitRoomBoard` redessine lui-même.
-            if (current.sending) return;
-            // Plateau en construction : seule la barre change (un glisser peut être en cours).
-            if (board) render();
-            else refreshRoomBar();
-          },
+          // Pendant un envoi, c'est lui qui redessine à la fin.
+          onChange: () => updateRoom(current),
         });
         current.draft ??= {
           extensions: room.extensions,
-          solution: emptySolution(gemsFor(room.extensions)),
+          solution:
+            roomDrafts.load(code, 'board', gemsFor(room.extensions))?.solution ??
+            emptySolution(gemsFor(room.extensions)),
           notice: '',
         };
         current.status = 'ready';
@@ -1986,10 +2193,11 @@ export function startApp(
   /** Remplace seulement la barre de la salle : le plateau en construction (glisser en cours) n'est pas touché. */
   const refreshRoomBar = (): void => {
     const { room: current } = state;
+    if (state.view !== 'room' || !current?.sync) return;
+    const playing = root.querySelector('.online-bar');
+    if (playing) playing.outerHTML = onlineBar();
     const bar = root.querySelector('.room-bar');
-    if (state.view === 'room' && current?.sync && bar) {
-      bar.outerHTML = roomBar(current, current.sync);
-    }
+    if (bar) bar.outerHTML = roomBar(current, current.sync);
   };
 
   const submitRoomBoard = async (): Promise<void> => {
@@ -2035,10 +2243,8 @@ export function startApp(
 
   /** Le compte vient d'être connu, ou a changé : la page des salles dépend de l'identité du joueur. */
   const refreshOnline = (): void => {
-    if (state.view === 'rooms') {
-      state.rooms.rooms = [];
-      loadRooms();
-    }
+    state.rooms.rooms = [];
+    if (state.view === 'rooms' || state.view === 'home') loadRooms();
     if (state.view === 'room') openRoom();
     if (state.view === 'rooms' || state.view === 'room') render();
   };
@@ -2109,7 +2315,7 @@ export function startApp(
    */
   const askFire = (label: string): void => {
     const session = state.session;
-    if (!session || session.finished) return;
+    if (!session || session.finished || awaitingArbiter()) return;
     // Un repère déjà tiré, ou qui est la sortie d'un tir précédent (le trajet est réversible : de x vers y
     // ou de y vers x, c'est le même rayon), ne coûte rien : on en montre le résumé, en infobulle.
     const known = session.shots.find((shot) => shot.entry === label || shot.exit === label);
@@ -2130,7 +2336,10 @@ export function startApp(
       showToast({ kind: 'wait' });
       return render();
     }
-    if (state.pending?.kind === 'fire' && state.pending.label === label) return doFire(label);
+    if (state.pending?.kind === 'fire' && state.pending.label === label) {
+      // La bulle reste jusqu'à la réponse de l'arbitre.
+      return remoteDuel() ? void playOnline({ kind: 'fire', target: label }) : doFire(label);
+    }
     state.pending = { kind: 'fire', label };
     render();
   };
@@ -2138,14 +2347,16 @@ export function startApp(
   /** Sonde en deux clics, comme le laser (bulle « Tirer en E4 ? »). Une case déjà sondée est gratuite. */
   const askProbe = (cell: string): void => {
     const session = state.session;
-    if (!session || session.finished) return;
+    if (!session || session.finished || awaitingArbiter()) return;
     if (session.probes.some((probe) => probe.cell === cell)) return doProbe(cell);
     if (!canPlayerAct()) {
       cancelPending();
       showToast({ kind: 'wait' });
       return render();
     }
-    if (state.pending?.kind === 'probe' && state.pending.cell === cell) return doProbe(cell);
+    if (state.pending?.kind === 'probe' && state.pending.cell === cell) {
+      return remoteDuel() ? void playOnline({ kind: 'probe', target: cell }) : doProbe(cell);
+    }
     state.pending = { kind: 'probe', cell };
     render();
   };
@@ -2222,7 +2433,7 @@ export function startApp(
       state.selectedGem = gem;
       return render();
     }
-    if (state.view === 'room') return;
+    if (state.view === 'room' && !remoteDuel()) return;
     if (state.session?.finished) return;
     state.solution = next;
     // Une gemme posée doit se voir.
@@ -2237,7 +2448,8 @@ export function startApp(
 
   /** Les gemmes ne bougent plus : la partie est finie (sauf sur la page « Plateau »). */
   const gemsLocked = (): boolean =>
-    draftInUse() === null && (state.view === 'room' || state.session?.finished === true);
+    draftInUse() === null &&
+    ((state.view === 'room' && !remoteDuel()) || state.session?.finished === true);
 
   const withSelectedGem = (change: (solution: Solution, gem: GemId) => Solution): void => {
     const gem = state.selectedGem;
@@ -2247,6 +2459,8 @@ export function startApp(
   /** Glisser-déposer d'une gemme, au pointeur (souris ou doigt). */
   /** Horodatage du dernier geste sur une gemme : le « clic » qui le suit ne doit pas sonder la case dessous. */
   let lastGemGesture = 0;
+  /** Une gemme ou le crayon est en main : l'affichage attend la fin du geste. */
+  let gesturing = false;
 
   const beginDrag = (event: PointerEvent, element: SVGGElement, gem: GemId): void => {
     if (gemsLocked()) return;
@@ -2259,7 +2473,7 @@ export function startApp(
       solutionInUse(),
       gem,
       // Duel en jeu : la réserve est une rangée basse sous le plateau du joueur.
-      state.immersive ? 'side' : state.duel && state.view === 'game' ? 'row' : 'panel',
+      state.immersive ? 'side' : state.duel && onPlayPage() ? 'row' : 'panel',
     );
     // Coin haut-gauche de la gemme, converti en coordonnées de la grille de jeu.
     const [screenX, screenY] = toScreenPoint(svg, localX, localY);
@@ -2274,6 +2488,7 @@ export function startApp(
     const boardScale = pixelsPerUnit(board);
     const elementScale = pixelsPerUnit(svg);
     let moved = false;
+    gesturing = true;
 
     /** Déplacement du pointeur, en pixels de l'écran. */
     const delta = (e: PointerEvent): [number, number] => [
@@ -2295,6 +2510,7 @@ export function startApp(
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onCancel);
       lastGemGesture = Date.now();
+      gesturing = false;
       if (cancelled) return render();
       const [dx, dy] = delta(e);
       if (!moved) {
@@ -2336,6 +2552,7 @@ export function startApp(
     const { ink } = state;
     const straight = tool === 'pencil' && state.straight && !state.immersive;
     const base = state.notes;
+    gesturing = true;
     let moved = false;
     const points: NotePoint[] = [start];
     let working = base.present;
@@ -2394,6 +2611,7 @@ export function startApp(
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onCancel);
+      gesturing = false;
       state.notes = base;
       if (!cancelled) {
         // Une ligne droite sans glissement ne trace rien.
@@ -2687,6 +2905,8 @@ export function startApp(
         leaveImmersive();
         return render();
       case 'new-game':
+        // Depuis un duel en ligne : il reste sur le serveur, c'est la partie de ce navigateur qui serait remplacée.
+        if (state.view === 'room') navigate('home');
         if (newGameBlocked()) return;
         // Sans compte, la partie en cours serait perdue (et un duel en cours l'est toujours) : confirmation d'abord.
         if ((state.account === null || state.duel !== null) && inProgress()) {
@@ -2719,6 +2939,8 @@ export function startApp(
       case 'validate-board':
         void (state.view === 'room' ? submitRoomBoard() : beginDuel());
         return;
+      case 'open-rooms':
+        return navigate('rooms');
       case 'create-room':
         void createRoom();
         return;
@@ -2773,6 +2995,10 @@ export function startApp(
       case 'confirm-submit':
         if (state.session && isSubmittable(state.solution) && canPlayerPropose()) {
           state.confirm = null;
+          if (state.duel instanceof RemoteDuel) {
+            void playOnline({ kind: 'propose', guess: placedGems(state.solution) });
+            return;
+          }
           if (state.duel) {
             // Duel : une proposition juste du premier à jouer donne un dernier tour à l'IA ; une fausse fait perdre.
             state.duel.propose('player', placedGems(state.solution));
@@ -2781,7 +3007,9 @@ export function startApp(
             void playAi();
             return;
           }
-          state.session.submit(placedGems(state.solution));
+          if (state.session instanceof GameSession) {
+            state.session.submit(placedGems(state.solution));
+          }
           return showResult();
         }
         state.confirm = null;
@@ -3024,15 +3252,18 @@ export function startApp(
       sync = createProgressSync(backend.games, {
         // La base refuse cette partie (par exemple dix parties en cours) : elle reste seulement locale.
         onRejected: (id) => {
-          if (state.game?.id !== id) return;
-          state.game.synced = false;
-          delete state.game.owner;
+          const { game } = localPlay();
+          if (game?.id !== id) return;
+          game.synced = false;
+          delete game.owner;
           render();
         },
       });
       const onAccount = (user: AccountUser | null): void => {
         const changed = user?.id !== state.account?.id;
         if (changed) {
+          // Un autre joueur peut-être : `refreshOnline` rouvre la salle avec son identité.
+          if (state.view === 'room') closeRoom();
           sync?.reset();
           // La partie chargée n'est reliée qu'au compte qui l'a envoyée ; sans compte, elle est locale.
           if (state.game) {

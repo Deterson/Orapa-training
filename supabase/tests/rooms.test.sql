@@ -108,7 +108,7 @@ select tt.expect(jsonb_array_length(public.my_rooms()), 1, 'une salle dans la li
 -- Vingt salles par jour au plus.
 select count(public.create_room('')) as made from generate_series(1, 19) \gset
 select tt.must_fail('select public.create_room('''')', 'PT429', 'vingt et unième salle');
-select tt.expect(jsonb_array_length(public.my_rooms()), 10, 'liste limitée à dix');
+select tt.expect(jsonb_array_length(public.my_rooms()), 20, 'toutes ses salles du jour');
 select tt.back_to_admin();
 
 -- Un compte supprimé emporte ses salles et ses plateaux.

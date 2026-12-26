@@ -121,7 +121,7 @@ function aiShotSvg(board: readonly Placement[], shot: ShotRecord): string {
     return `<rect class="ai-hit" x="${x - 0.5}" y="${y - 0.5}" width="1" height="1" rx="0.25"/>`;
   };
   const ends = [shot.entry, ...(isAbsorbed(shot) || shot.exit === shot.entry ? [] : [shot.exit])];
-  return `<g class="ai-shot" tabindex="0" aria-label="Tir ${shot.n} de l'IA : ${shot.entry} → ${isAbsorbed(shot) ? 'signal perdu' : shot.exit}"><g class="ai-ray" aria-hidden="true"><polyline class="ray-outline" points="${points}"/><polyline class="ray" points="${points}" stroke="${RAY_COLOR[result.color]}"/></g>${ends.map(hit).join('')}</g>`;
+  return `<g class="ai-shot" tabindex="0" aria-label="Tir ${shot.n} de l'adversaire : ${shot.entry} → ${isAbsorbed(shot) ? 'signal perdu' : shot.exit}"><g class="ai-ray" aria-hidden="true"><polyline class="ray-outline" points="${points}"/><polyline class="ray" points="${points}" stroke="${RAY_COLOR[result.color]}"/></g>${ends.map(hit).join('')}</g>`;
 }
 
 export function ownBoardSvg(model: OwnBoardModel): string {

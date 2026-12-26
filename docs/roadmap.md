@@ -29,7 +29,7 @@ génération, de l'interface et de la soumission sont dans [`../CLAUDE.md`](../C
 
 - **Restes des versions livrées** : essayer le site sur un vrai téléphone, confirmer les dimensions des gemmes sur les pièces, revoir une partie terminée case par case (non fait en v1.4).
 - **Réglages de la v3** : régler les niveaux de l'IA sur de vraies parties, valider le mode daltonien avec des joueurs concernés.
-- **v4** (étapes v3.1 à v3.7) : duel en direct contre un autre joueur ; v3.1 à v3.4 faites. Pour l'essayer en vrai : appliquer les migrations, publier l'arbitre et activer la connexion anonyme dans Supabase ([`backend.md`](backend.md)).
+- **v4** (étapes v3.1 à v3.7) : duel en direct contre un autre joueur ; v3.1 à v3.5 faites : une partie se joue du début à la fin. Pour l'essayer en vrai : appliquer les migrations, publier l'arbitre et activer la connexion anonyme dans Supabase ([`backend.md`](backend.md)).
 - Les décisions en attente sont dans « Questions ouvertes », en bas de page.
 
 ---
@@ -241,8 +241,8 @@ lourd pour une Edge Function, limitée à 2 s).
 
 ### v3.2 Joueurs et salles (M) : fait
 
-Jeton anonyme, salles rejointes par un lien, plateaux validés que l'adversaire ne peut pas lire. La page `#/salle` n'a
-pas encore de bouton (v3.5) ; un joueur anonyme qui se connecte à Google ne garde pas ses salles.
+Jeton anonyme, salles rejointes par un lien, plateaux validés que l'adversaire ne peut pas lire. Un joueur
+anonyme qui se connecte à Google ne garde pas ses salles.
 
 ### v3.3 Arbitre (L) : fait
 
@@ -254,18 +254,16 @@ note chaque coup ; un coup envoyé deux fois ne compte qu'une fois. Pas encore e
 Chaque coup arrive aussitôt chez l'autre joueur, un point montre si l'adversaire est connecté, et une coupure se rattrape
 seule. Essayé avec deux navigateurs sur une imitation locale de Supabase, pas encore sur le vrai.
 
-### v3.5 Interface (L)
+### v3.5 Interface (L) : fait
 
-- L'accueil propose « Duel en ligne ».
-- Une salle d'attente montre le lien à partager.
-- L'écran de duel de la v3 accepte un adversaire distant à la place de l'IA.
-- Le résultat s'affiche chez les deux joueurs.
-- **Fini quand :** deux personnes jouent une partie du début à la fin, sur ordinateur et sur téléphone.
+« Duel en ligne » depuis l'accueil, lien à partager, puis la vue de jeu et l'écran de résultat du duel contre un vrai
+adversaire. Essayé avec deux navigateurs, en format ordinateur et téléphone, sur une imitation locale de Supabase ; reste
+une partie entre deux personnes sur le vrai.
 
 ### v3.6 Coupures et abandon (M)
 
 - On retrouve sa partie après un rechargement ou une perte de connexion.
-- On peut abandonner. On gagne par forfait si l'autre ne revient pas.
+- On peut abandonner. On gagne par forfait si l'autre n'a pas joué depuis une semaine.
 - La même partie ouverte dans deux onglets ne pose pas de problème.
 - **Fini quand :** aucune coupure ne fait perdre la partie.
 
@@ -273,8 +271,9 @@ seule. Essayé avec deux navigateurs sur une imitation locale de Supabase, pas e
 
 - Un test joue une partie entre deux clients simulés. Il vérifie que le plateau d'un joueur n'est jamais envoyé
   à l'autre avant la fin.
-- Le nombre d'appels par joueur est limité. Les vieilles salles et leurs données sont supprimées.
-- GitHub Actions publie l'arbitre avec le site.
+- Le nombre d'appels par joueur est limité. Une salle et ses données sont supprimées après un an
+  sans activité.
+- GitHub Actions publie l'arbitre avec le site (jeton Supabase à ajouter aux secrets GitHub).
 - **Fini quand :** la v4 est en ligne et une vraie partie a été jouée.
 
 ### Après la v4 (optionnel)
@@ -344,6 +343,7 @@ Une ligne par version, dans l'ordre.
 - **v3.0.6** : salles du duel en ligne (étape v3.2) : jeton anonyme, lien d'invitation, un plateau validé par joueur ; page sans bouton tant que la partie ne se joue pas.
 - **v3.0.7** : arbitre du duel en ligne (étape v3.3) : une partie complète se joue par des appels au serveur ; les plateaux validés passent par lui.
 - **v3.0.8** : temps réel du duel en ligne (étape v3.4) : les coups et la présence de l'adversaire s'affichent aussitôt.
+- **v3.0.9** : interface du duel en ligne (étape v3.5) : on joue une partie entière contre un autre joueur, depuis l'accueil.
 
 ## Questions ouvertes
 

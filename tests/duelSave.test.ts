@@ -42,7 +42,7 @@ describe('sauvegarde du duel', () => {
     const duel = Duel.fromSnapshot(parsed?.duel ?? save.duel);
     expect(duel.turn).toBe('player');
     expect(duel.playerSession.shots.map((shot) => shot.entry)).toEqual(['A']);
-    expect(duel.aiQuestions.probes.map((probe) => probe.cell)).toEqual(['C4']);
+    expect(duel.opponentQuestions.probes.map((probe) => probe.cell)).toEqual(['C4']);
     expect(duel.level).toBe('intermediate');
   });
 

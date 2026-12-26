@@ -35,6 +35,8 @@ export interface HomeModel {
   canImport: boolean;
   others: readonly HomeRemote[];
   othersStatus: 'idle' | 'loading' | 'ready' | 'error';
+  /** Duels en ligne où c'est à ce joueur de jouer ; null quand le site n'a pas de serveur. */
+  online: number | null;
   /** Dix parties en cours : plus de nouvelle partie tant qu'on n'en termine pas une. */
   limitReached: boolean;
 }
@@ -74,10 +76,17 @@ function others(model: HomeModel): string {
 
 export function homePage(model: HomeModel): string {
   const hint = model.limitReached ? `<p class="hint">${t.home.limit}</p>` : '';
+  const waiting = model.online
+    ? ` <span class="badge" aria-label="${t.online.toPlay(model.online)}">${model.online}</span>`
+    : '';
+  const online =
+    model.online === null
+      ? ''
+      : ` <button type="button" class="big ghost" data-action="open-rooms">${t.online.title}${waiting}</button>`;
   return `<div class="home">
     <h1 class="sr-only">${t.appName}</h1>
     ${model.current ? card(model.current, model.canImport) : ''}
-    <p class="home-new"><button type="button" class="big" data-action="new-game"${model.newGameBlocked ? ' disabled' : ''}>${t.actions.newGame}</button> <button type="button" class="big ghost" data-action="new-duel">${t.duel.start}</button></p>
+    <p class="home-new"><button type="button" class="big" data-action="new-game"${model.newGameBlocked ? ' disabled' : ''}>${t.actions.newGame}</button> <button type="button" class="big ghost" data-action="new-duel">${t.duel.start}</button>${online}</p>
     ${hint}
     ${others(model)}
   </div>`;

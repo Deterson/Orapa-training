@@ -1,11 +1,12 @@
 /**
  * Duel en ligne, avant la partie : la page des salles (créer, retrouver les siennes) et la salle elle-même
  * (lien d'invitation, état de l'adversaire, son propre plateau). La construction du plateau est la page
- * « Plateau » du duel contre l'IA (`duelSetupPage`), avec la barre de la salle au-dessus.
+ * « Plateau » du duel contre l'IA (`duelSetupPage`), avec la barre de la salle au-dessus. Une fois les deux
+ * plateaux validés, la partie se joue dans la vue de jeu habituelle, avec `onlineBarHtml` dans sa barre.
  */
 import type { RoomSnapshot } from '../backend/roomSync';
 import type { Room } from '../backend/rooms';
-import type { Extensions } from '../game/gems';
+import type { Extensions, Placement } from '../game/gems';
 import type { OnlineView } from '../game/onlineDuel';
 import { ownBoardSvg } from './duelPanel';
 import { formatDate } from './format';
@@ -30,6 +31,13 @@ function extensionsText(extensions: Readonly<Extensions>): string {
   return names.filter(Boolean).join(' · ') || t.extensions.none;
 }
 
+/** Où en est cette salle, dans la liste : l'adversaire, puis le tour, puis l'issue. */
+export function roomStatusText(room: Room): string {
+  if (room.result) return t.duel[room.result];
+  if (room.board && room.opponentReady) return room.myTurn ? t.online.myTurn : t.online.theirTurn;
+  return opponentText(room);
+}
+
 export function opponentText(room: Pick<Room, 'opponentJoined' | 'opponentReady'>): string {
   if (room.opponentReady) return t.online.ready;
   return room.opponentJoined ? t.online.placing : t.online.absent;
@@ -37,8 +45,8 @@ export function opponentText(room: Pick<Room, 'opponentJoined' | 'opponentReady'
 
 function roomItem(room: Room): string {
   return `<li class="home-remote">
-    <p class="hc-line"><span class="ext-chip">${extensionsText(room.extensions)}</span> · ${opponentText(room)} · <span class="hc-date">${escapeHtml(formatDate(room.createdAt))}</span></p>
-    <div class="actions"><button type="button" data-action="open-room" data-code="${escapeHtml(room.code)}">${t.actions.resume}</button></div>
+    <p class="hc-line"><span class="ext-chip">${extensionsText(room.extensions)}</span> <span class="turn-chip${room.myTurn ? ' is-mine' : ''}">${roomStatusText(room)}</span> · <span class="hc-date">${escapeHtml(formatDate(room.createdAt))}</span></p>
+    <div class="actions"><button type="button" data-action="open-room" data-code="${escapeHtml(room.code)}">${room.result ? t.online.see : t.actions.resume}</button></div>
   </li>`;
 }
 
@@ -65,10 +73,11 @@ export interface RoomBarModel extends RoomSnapshot {
   copied: boolean;
 }
 
-/** Le tour, ou l'issue une fois la partie finie. */
-export function gameText(game: Pick<OnlineView, 'status' | 'myTurn'>): string {
-  if (game.status !== 'playing') return t.duel[game.status];
-  return game.myTurn ? t.online.myTurn : t.online.theirTurn;
+/** Le tour ; rien une fois la partie finie (le titre du résultat dit l'issue). */
+export function gameText(game: Pick<OnlineView, 'status' | 'myTurn' | 'lastTurn'>): string {
+  if (game.status !== 'playing') return '';
+  if (game.myTurn) return t.online.myTurn;
+  return game.lastTurn ? t.online.theirLastTurn : t.online.theirTurn;
 }
 
 /** L'adversaire : absent, ou son avancée avec un point plein (connecté) ou creux (déconnecté). */
@@ -79,27 +88,33 @@ function opponentChip({ room, game, opponentOnline }: RoomSnapshot): string {
   return `<span class="turn-chip"><span class="presence${opponentOnline ? ' is-on' : ''}" role="img" aria-label="${presence}" title="${presence}"></span>${text}</span>`;
 }
 
-/** Barre de la salle : le lien tant que l'adversaire manque, les extensions, l'adversaire, puis le tour. */
+/** Pastille du tour, seule en plein écran ; vide une fois la partie finie. */
+export function turnChip(game: Pick<OnlineView, 'status' | 'myTurn' | 'lastTurn'>): string {
+  const text = gameText(game);
+  return text ? `<span class="turn-chip${game.myTurn ? ' is-mine' : ''}">${text}</span>` : '';
+}
+
+/** Partie en ligne : l'adversaire et le tour, dans la barre de la partie. */
+export function onlineBarHtml(snapshot: RoomSnapshot): string {
+  const turn = snapshot.game ? turnChip(snapshot.game) : '';
+  return `<span class="online-bar" role="status"><span class="ext-chip duel-chip">${t.online.title}</span>${opponentChip(snapshot)}${turn}</span>`;
+}
+
+/** Barre de la salle avant la partie : le lien tant que l'adversaire manque, les extensions, l'adversaire. */
 export function roomBarHtml({ link, copied, ...snapshot }: RoomBarModel): string {
-  const { room, game } = snapshot;
+  const { room } = snapshot;
   const invite = room.opponentJoined
     ? ''
     : `<div class="code-row room-link"><label class="code-label">${t.online.link}<input type="text" id="room-link" readonly value="${escapeHtml(link)}" /></label><button type="button" class="ghost" data-action="copy-room-link">${copied ? t.duel.copied : t.duel.copy}</button></div>`;
-  const turn = game
-    ? `<span class="turn-chip${game.myTurn ? ' is-mine' : ''}">${gameText(game)}</span>`
-    : '';
-  return `<div class="room-bar">${invite}<span class="ext-chip" title="Extensions">${extensionsText(room.extensions)}</span><span class="room-status" role="status">${opponentChip(snapshot)}${turn}</span></div>`;
+  return `<div class="room-bar">${invite}<span class="ext-chip" title="Extensions">${extensionsText(room.extensions)}</span><span role="status">${opponentChip(snapshot)}</span></div>`;
 }
 
-/** Son plateau validé : il ne bouge plus, et les questions de l'adversaire s'y marquent. */
-export function roomBoardPage(bar: string, { room, game }: RoomSnapshot): string {
-  const board = room.board ?? [];
-  const { shots, probes } = game?.theirs ?? { shots: [], probes: [] };
-  const guess = game?.reveal?.guess ?? null;
+/** Son plateau validé : il ne bouge plus, on attend l'adversaire. */
+export function roomBoardPage(bar: string, board: readonly Placement[]): string {
   return `<article class="duel-setup">
     <h1 class="setup-title">${t.duel.ownBoard}</h1>
     ${bar}
-    <div class="room-board">${ownBoardSvg({ board, shots, probes, guess, fresh: { shot: null, probe: null } })}</div>
+    <div class="room-board">${ownBoardSvg({ board, shots: [], probes: [], fresh: { shot: null, probe: null } })}</div>
   </article>`;
 }
 

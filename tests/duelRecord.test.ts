@@ -366,6 +366,7 @@ describe('pièces du duel', () => {
       canImport: false,
       others: [],
       othersStatus: 'idle',
+      online: null,
       limitReached: false,
     });
     expect(html).toContain('data-action="new-duel"');

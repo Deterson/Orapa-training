@@ -4,7 +4,7 @@
  * partie : une salle ne fait qu'avancer (arrivée, plateaux, coups).
  */
 import type { Placement } from '../game/gems';
-import type { OnlineView } from '../game/onlineDuel';
+import type { Move, OnlineView } from '../game/onlineDuel';
 import type { LiveService } from './live';
 import type { Room, RoomsService } from './rooms';
 
@@ -20,11 +20,13 @@ export interface RoomSync {
   /** Relit la salle maintenant. N'échoue jamais : une coupure se rattrape à la lecture suivante. */
   refresh(): Promise<void>;
   submitBoard(board: readonly Placement[]): Promise<void>;
+  /** Joue le coup suivant. Échoue seulement si l'arbitre ne l'a pas reçu. */
+  play(move: Move): Promise<void>;
   stop(): void;
 }
 
 export interface RoomSyncOptions {
-  rooms: Pick<RoomsService, 'state' | 'game' | 'submitBoard'>;
+  rooms: Pick<RoomsService, 'state' | 'game' | 'submitBoard' | 'play'>;
   live: LiveService;
   room: Room;
   onChange(snapshot: RoomSnapshot): void;
@@ -70,14 +72,17 @@ export function createRoomSync({
   const complete = (): boolean => current.room.board !== null && current.room.opponentReady;
   const over = (): boolean => current.game !== null && current.game.status !== 'playing';
 
+  const accept = (game: OnlineView | null): void => {
+    if (game && game.moves >= (current.game?.moves ?? 0)) update({ ...current, game });
+  };
+
   const read = async (): Promise<void> => {
     if (!complete()) {
       const next = await rooms.state(room.code);
       update({ ...current, room: latestRoom(current.room, next) });
     }
     if (complete() && !over()) {
-      const game = await rooms.game(room.code);
-      if (game && game.moves >= (current.game?.moves ?? 0)) update({ ...current, game });
+      accept(await rooms.game(room.code));
     }
   };
 
@@ -129,6 +134,17 @@ export function createRoomSync({
       const next = await rooms.submitBoard(room.code, board);
       update({ ...current, room: latestRoom(current.room, next) });
       void refresh();
+    },
+    async play(move) {
+      const { game } = current;
+      if (game === null) return;
+      try {
+        accept(await rooms.play(room.code, game.moves + 1, move));
+      } catch (error) {
+        // La réponse a pu se perdre alors que le coup est passé, ou un autre onglet a joué : on relit.
+        await refresh();
+        if (current.game === null || current.game.moves <= game.moves) throw error;
+      }
     },
     stop() {
       stopped = true;

@@ -144,6 +144,7 @@ describe('accueil', () => {
     canImport: false,
     others: [],
     othersStatus: 'idle',
+    online: null,
     limitReached: false,
     ...over,
   });
@@ -162,6 +163,14 @@ describe('accueil', () => {
     const offline = homePage(home({ newGameBlocked: false, accounts: false }));
     expect(offline).not.toMatch(/new-game"[^>]*disabled/);
     expect(offline).not.toContain('class="hint"');
+  });
+
+  it('propose le duel en ligne avec un serveur, et compte ceux où c’est à soi de jouer', () => {
+    expect(homePage(home())).not.toContain('open-rooms');
+    const quiet = homePage(home({ online: 0 }));
+    expect(quiet).toContain('data-action="open-rooms"');
+    expect(quiet).not.toContain('badge');
+    expect(homePage(home({ online: 2 }))).toContain('aria-label="2 à jouer">2</span>');
   });
 
   it('bloque « Nouvelle partie » à la limite de parties en cours, avec le motif', () => {

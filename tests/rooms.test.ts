@@ -11,7 +11,14 @@ import { duelSetupPage } from '../src/ui/duelPanel';
 import { OnlineDuel } from '../src/game/onlineDuel';
 import { emptySolution } from '../src/game/solution';
 import { BASE_GEM_IDS } from '../src/game/gems';
-import { gameText, opponentText, roomBarHtml, roomBoardPage, roomsPage } from '../src/ui/roomPanel';
+import {
+  gameText,
+  roomStatusText,
+  opponentText,
+  roomBarHtml,
+  roomBoardPage,
+  roomsPage,
+} from '../src/ui/roomPanel';
 import type { RoomSnapshot } from '../src/backend/roomSync';
 import { parseRoomCode, parseRoute, roomHash } from '../src/ui/router';
 
@@ -26,6 +33,8 @@ const raw = (over: Record<string, unknown> = {}) => ({
   opponentJoined: false,
   opponentReady: false,
   board: null,
+  myTurn: false,
+  result: null,
   ...over,
 });
 
@@ -69,6 +78,8 @@ describe('salles : lecture', () => {
       opponentJoined: false,
       opponentReady: false,
       board: null,
+      myTurn: false,
+      result: null,
     });
     // Le plateau revient de la base en JSON.
     const stored: unknown = JSON.parse(JSON.stringify(board));
@@ -83,6 +94,8 @@ describe('salles : lecture', () => {
       raw({ extensions: 3 }),
       raw({ createdAt: null }),
       raw({ seat: 'arbitre' }),
+      raw({ myTurn: 'oui' }),
+      raw({ result: 'x' }),
       raw({ opponentReady: 'oui' }),
       raw({ board: {} }),
       raw({ board: [{ gem: 'inconnue' }] }),
@@ -240,9 +253,16 @@ describe('salles : affichage', () => {
   });
 
   it('montre le tour, puis l’issue', () => {
-    expect(gameText({ status: 'playing', myTurn: true })).toBe('À vous');
-    expect(gameText({ status: 'playing', myTurn: false })).toBe("À l'adversaire");
-    expect(gameText({ status: 'draw', myTurn: false })).toBe('Égalité');
+    const game = { status: 'playing', myTurn: false, lastTurn: false } as const;
+    expect(gameText({ ...game, myTurn: true })).toBe('À vous');
+    expect(gameText(game)).toBe("À l'adversaire");
+    expect(gameText({ ...game, lastTurn: true })).toBe("Dernier tour de l'adversaire");
+    expect(gameText({ ...game, status: 'draw' })).toBe('');
+    const started = room({ opponentJoined: true, opponentReady: true, board });
+    expect(roomStatusText(started)).toBe("À l'adversaire");
+    expect(roomStatusText({ ...started, myTurn: true })).toBe('À vous');
+    expect(roomStatusText({ ...started, result: 'won' })).toBe('Gagné');
+    expect(roomStatusText(room({ opponentReady: true }))).toBe('Adversaire prêt');
   });
 
   it("dit quand l'adversaire est prêt", () => {
@@ -276,7 +296,7 @@ describe('salles : affichage', () => {
     });
     expect(editing.indexOf('room-bar')).toBeGreaterThan(-1);
     expect(editing.indexOf('room-bar')).toBeLessThan(editing.indexOf('<svg'));
-    const done = roomBoardPage(bar, { room: room({ board }), game: null, opponentOnline: false });
+    const done = roomBoardPage(bar, board);
     expect(done).toContain('Votre plateau');
     expect(done).not.toContain('validate-board');
   });

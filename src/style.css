@@ -2325,7 +2325,7 @@ button.big {
   max-width: min(100%, 34rem);
 }
 
-.room-status {
+.online-bar {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
@@ -2344,4 +2344,30 @@ button.big {
 .presence.is-on {
   border-color: #1f8f4e;
   background: #1f8f4e;
+}
+
+button .badge {
+  margin: 0;
+  padding: 0 8px;
+  border-color: #1f8f4e;
+  background: #1f8f4e;
+  color: #fff;
+}
+
+/* Coup envoyé à l'arbitre, réponse attendue. */
+.is-sending .shot-bubble {
+  animation: sending 0.8s ease-in-out infinite alternate;
+}
+
+@keyframes sending {
+  to {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .is-sending .shot-bubble {
+    animation: none;
+    opacity: 0.6;
+  }
 }

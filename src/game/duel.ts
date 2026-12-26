@@ -106,6 +106,18 @@ export function isValidBoard(placements: readonly Placement[], gems: readonly Ge
   );
 }
 
+/** Vrai si la réponse est déjà connue : question déjà posée, ou tir inverse d'un tir fait. */
+export function isKnownQuestion(
+  { shots, probes }: { shots: readonly ShotRecord[]; probes: readonly ProbeRecord[] },
+  question: Question,
+): boolean {
+  if (question.kind === 'probe') {
+    const cell = parseCell(question.label);
+    return cell !== null && probes.some((probe) => probe.cell === cellLabel(cell));
+  }
+  return shots.some((shot) => shot.entry === question.label || shot.exit === question.label);
+}
+
 /** Qui joue en premier pour cette graine : tiré à pile ou face, rejouable. */
 export function firstPlayerOf(seed: string): Camp {
   return createRng(`${seed}/premier`).next() < 0.5 ? 'player' : 'ai';
@@ -213,7 +225,7 @@ export class Duel {
   }
 
   /** Les questions de l'IA et leurs réponses : le joueur les voit passer, elles se marquent sur son plateau. */
-  get aiQuestions(): { shots: readonly ShotRecord[]; probes: readonly ProbeRecord[] } {
+  get opponentQuestions(): { shots: readonly ShotRecord[]; probes: readonly ProbeRecord[] } {
     const session = this.#sessions.ai;
     return { shots: session.shots, probes: session.probes };
   }
@@ -278,14 +290,7 @@ export class Duel {
 
   /** Vrai si cette question ne coûterait rien (déjà posée) : le tour ne passerait pas. */
   isFree(side: Camp, question: Question): boolean {
-    const session = this.#sessions[side];
-    if (question.kind === 'probe') {
-      const cell = parseCell(question.label);
-      return cell !== null && session.probes.some((probe) => probe.cell === cellLabel(cell));
-    }
-    return session.shots.some(
-      (shot) => shot.entry === question.label || shot.exit === question.label,
-    );
+    return isKnownQuestion(this.#sessions[side], question);
   }
 
   /** Propose un plateau. Voir la règle de fin en tête de fichier. Renvoie vrai si la proposition est juste. */

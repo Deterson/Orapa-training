@@ -3,7 +3,10 @@
  * plein ou désactivé, données corrompues… dans tous les cas le jeu continue sans sauvegarde.
  */
 import { type DuelSaveData, parseDuelSave } from '../game/duelSave';
-import { type SaveData, parseSave } from '../game/save';
+import type { GemId } from '../game/gems';
+import type { Notes } from '../game/notes';
+import { type SaveData, isRecord, parseNotes, parseSave, parseSolution } from '../game/save';
+import type { Solution } from '../game/solution';
 
 /** Clé du navigateur. Le numéro de version du format est dans les données, pas dans la clé. */
 export const SAVE_KEY = 'orapa-training:save';
@@ -77,6 +80,50 @@ export function createDuelStore(backend: Backend | null): SaveStore<DuelSaveData
   return createStore(DUEL_SAVE_KEY, parseDuelSave, backend);
 }
 
+/** Clé des brouillons du duel en ligne : la partie est sur le serveur, les gemmes posées et les notes ici. */
+export const ROOM_DRAFTS_KEY = 'orapa-training:rooms';
+/** Au-delà, les brouillons les plus anciens sont oubliés. */
+const MAX_ROOM_DRAFTS = 30;
+
+/** Ce que le joueur pose dans une salle : son plateau à valider (`board`), puis sa recherche (`play`). */
+export type DraftStage = 'board' | 'play';
+
+export interface RoomDraft {
+  solution: Solution;
+  notes: Notes;
+}
+
+export interface RoomDrafts {
+  load(code: string, stage: DraftStage, gems: readonly GemId[]): RoomDraft | null;
+  save(code: string, stage: DraftStage, draft: RoomDraft): void;
+}
+
+export function createRoomDrafts(
+  backend: Backend | null,
+  now: () => number = Date.now,
+): RoomDrafts {
+  const store = createStore(ROOM_DRAFTS_KEY, (raw) => (isRecord(raw) ? raw : null), backend);
+  const savedAt = (entry: unknown): number =>
+    isRecord(entry) && typeof entry['savedAt'] === 'number' ? entry['savedAt'] : 0;
+  return {
+    load: (code, stage, gems) => {
+      const entry = store.load()?.[code];
+      if (!isRecord(entry) || entry['stage'] !== stage) return null;
+      const solution = parseSolution(entry['solution'], gems);
+      const notes = parseNotes(entry['notes']);
+      return solution && notes && { solution, notes };
+    },
+    save: (code, stage, { solution, notes }) => {
+      const others = Object.entries(store.load() ?? {})
+        .filter(([other]) => other !== code)
+        .sort(([, a], [, b]) => savedAt(b) - savedAt(a))
+        .slice(0, MAX_ROOM_DRAFTS - 1);
+      const entry = { stage, savedAt: now(), solution, notes };
+      store.save({ ...Object.fromEntries(others), [code]: entry });
+    },
+  };
+}
+
 function browserStorage(): Storage | null {
   try {
     return window.localStorage;
@@ -94,4 +141,9 @@ export function browserSaveStore(): SaveStore {
 /** La sauvegarde du duel dans le localStorage du navigateur. */
 export function browserDuelStore(): SaveStore<DuelSaveData> {
   return createDuelStore(browserStorage());
+}
+
+/** Les brouillons du duel en ligne dans le localStorage du navigateur. */
+export function browserRoomDrafts(): RoomDrafts {
+  return createRoomDrafts(browserStorage());
 }

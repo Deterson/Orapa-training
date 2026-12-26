@@ -69,6 +69,7 @@ de politique de confidentialité** ni de mentions légales (décision du propri�
 | `20261223000001_rooms.sql` | salles du duel en ligne : tables `rooms` et `room_boards` **sans aucun accès direct** ; `create_room`, `join_room`, `room_state`, `submit_board`, `my_rooms` ne montrent à un joueur que son propre plateau. La base vérifie la liste des gemmes |
 | `20261223000002_arbiter.sql` | partie en ligne : tables `room_games` (qui commence, résultat) et `room_moves` (les coups, dans l'ordre), **sans aucun accès direct** ; `arbiter_room`, `arbiter_submit_board`, `arbiter_add_move`, réservées à la clé secrète du serveur. `submit_board` est supprimée : un plateau ne se valide plus que par l'arbitre |
 | `20261226000001_realtime.sql` | temps réel du duel en ligne : à chaque arrivée, plateau ou coup, un signal **vide** part sur le canal privé `room:<code>` ; politiques sur `realtime.messages` : seuls les deux joueurs de la salle l'écoutent, et ils n'y envoient que leur présence ; `room_view` donne la place du joueur |
+| `20261227000001_room_list.sql` | liste des duels en ligne : `room_view` dit si c'est au joueur de jouer (`myTurn`) et l'issue pour lui (`result`) ; `my_rooms` montre d'abord les parties en cours, trente au plus |
 
 **L'arbitre** (`arbiter/`, construit en un seul fichier avec les règles de `src/game/`) est le seul à lire les deux
 plateaux. Il vérifie le jeton du joueur auprès du service Auth, rejoue les coups notés en base, applique les règles, puis

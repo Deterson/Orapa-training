@@ -102,7 +102,7 @@ Résumé ; le détail et les tableaux sont dans `docs/regles.md`.
 ## Vues du site (v2)
 
 Détail dans la section « Vues et compte » de [`docs/roadmap.md`](docs/roadmap.md). Navigation par
-l'adresse (`ui/router.ts`) : `#/` accueil (par défaut), `#/partie`, `#/duel` (plateau du joueur avant un duel), `#/salle` et `#/salle/<code>` (duel en ligne, en construction : aucun bouton n'y mène avant la v3.5), `#/regles`, `#/historique`,
+l'adresse (`ui/router.ts`) : `#/` accueil (par défaut), `#/partie`, `#/duel` (plateau du joueur avant un duel), `#/salle` et `#/salle/<code>` (duel en ligne : ses salles, puis la salle et sa partie), `#/regles`, `#/historique`,
 `#/profil`, `#/confidentialite` ; les anciennes adresses (`#regles`, `#historique`…) restent
 comprises. Un lien `?seed=…` (avec `ext=`) lance cette mine directement. `#/confidentialite` est **réservée à un
 compte connecté** (sinon retour à l'accueil, lien absent) : elle ne contient que **« Supprimer mon compte »**, avec
@@ -121,7 +121,7 @@ Pages :
 
 1. **Accueil** (`ui/home.ts`) : la partie en cours (Reprendre, Importer), la liste des
    parties en cours du compte (connecté seulement, 10 au plus), « Nouvelle partie » (fenêtre des extensions : Diamant, Corps
-   noir) et « Duel contre l'IA » (niveau et extensions, puis la page Plateau).
+   noir), « Duel contre l'IA » (niveau et extensions, puis la page Plateau) et, avec un backend, « Duel en ligne » (pastille : nombre de duels où c'est à soi de jouer).
 2. **Partie** : la vue décrite dans « Interface » ci-dessous. Sans partie, l'adresse retombe sur
    l'accueil.
 3. **Profil** (connecté) : nom Google, pourcentage de parties gagnées, moyenne de tirs avant victoire.
@@ -268,6 +268,19 @@ propriétaire), **règle du livret** (une erreur = défaite ; si le premier à j
 - **Historique** : un duel terminé entre dans l'historique du compte (colonnes `mode`, `level`, issue `draw`) et le profil montre
   ses résultats par niveau ; les statistiques d'entraînement ne comptent pas les duels. Un duel en cours n'est jamais envoyé.
 
+## Duel en ligne (v4, en cours)
+
+Règles : [`docs/regles.md`](docs/regles.md) (« Duel en ligne ») ; serveur : [`docs/backend.md`](docs/backend.md).
+
+- **Parcours** : accueil → « Duel en ligne » (`#/salle` : extensions, « Créer », ses duels) → salle (`#/salle/<code>` : lien à
+  partager, puis la page Plateau) → la partie commence, à la même adresse, quand les deux plateaux sont validés.
+- **Vue de jeu et résultat** : ceux du duel contre l'IA. `RemoteDuel` prend la place de `Duel` : une image en lecture seule de la
+  vue envoyée par l'arbitre, l'adversaire étant le camp `ai`. Un coup part à l'arbitre (`roomSync.play`) et ne s'affiche
+  qu'avec sa réponse. La barre montre l'adversaire (point vert : connecté) et le tour ; en plein écran, le tour seul.
+- **La partie locale** (entraînement ou duel contre l'IA) est mise de côté pendant un duel en ligne et retrouvée en le quittant.
+  Les gemmes et les notes du joueur restent dans le navigateur, une entrée par salle (`orapa-training:rooms`).
+- Les duels en ligne n'entrent pas dans l'historique du compte (après la v4).
+
 ## Soumission et correction
 
 - Comparaison exacte des gemmes (type, couleur, position, orientation, face de la rouge)
@@ -314,6 +327,7 @@ src/
     boardCode.ts   # ✔ code de partage d'un plateau (encodage, décodage validé)
     duel.ts        # ✔ duel contre l'IA : deux plateaux cachés, tours, règle de fin du livret, cloisonnement
     duelSave.ts    # ✔ sauvegarde locale du duel, validation stricte
+    remoteDuel.ts  # ✔ duel en ligne dans le navigateur : la vue envoyée par l'arbitre, lue comme un `Duel`
     onlineDuel.ts  # ✔ duel en ligne : partie rejouée depuis ses coups, vue d'un joueur (plateau adverse caché)
     ai/            # ✔ l'IA : poses.ts, belief.ts, strategy.ts, levels.ts, player.ts (ne reçoit jamais le plateau adverse)
     session.ts     # ✔ partie en cours : mine privée, tirs, sondes, soumission ; seule porte d'entrée de l'UI
@@ -347,7 +361,7 @@ src/
     historyCards.ts # ✔ cartes de l'historique : tirs et sondes (« B6 = ● »), pastilles de couleur
     scrollbar.ts   # ✔ barre de défilement légère en surimpression (historique des tirs)
     duelPanel.ts   # ✔ duel : fenêtre des options, page Plateau, plateau du joueur, indication du tour
-    roomPanel.ts   # ✔ duel en ligne : page des salles, barre de la salle, plateau validé
+    roomPanel.ts   # ✔ duel en ligne : page des salles, barre de la salle et de la partie, plateau validé
     aiClient.ts    # ✔ accès à l'IA : Web Worker (aiWorker.ts) ou calcul dans la page
     colorblind.ts  # ✔ mode daltonien : choix mémorisé, palette et motifs (palette.ts)
   backend/     # v2 : Supabase (chargé à la demande, absent sans configuration)
@@ -452,7 +466,7 @@ v3.1 à v3.7 la **v4**.
 - v3.1 Décisions d'architecture (**fait** : Edge Functions et Realtime de Supabase, jeton anonyme sans compte
   obligatoire, IA toujours calculée dans le navigateur). v3.2 Joueurs et salles (**fait**). v3.3 Arbitre (**fait** : `arbiter/`,
   réutilise `src/game/` ; à publier par `npm run arbiter:deploy`). v3.4 Temps réel (**fait** : signal sans contenu, le site
-  relit ensuite l'arbitre). v3.5 Interface. v3.6 Coupures et abandon. v3.7 Sécurité et mise en ligne.
+  relit ensuite l'arbitre). v3.5 Interface (**fait**). v3.6 Coupures et abandon. v3.7 Sécurité et mise en ligne.
 
 ## Questions ouvertes
 

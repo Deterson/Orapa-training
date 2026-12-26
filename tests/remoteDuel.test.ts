@@ -1,0 +1,109 @@
+import { describe, expect, it } from 'vitest';
+import { generateMine } from '../src/game/generate';
+import { BASE_GEM_IDS } from '../src/game/gems';
+import { emptyNotes } from '../src/game/notes';
+import { type Move, OnlineDuel, type Seat } from '../src/game/onlineDuel';
+import { RemoteDuel } from '../src/game/remoteDuel';
+import { emptySolution, solutionFromPlacements } from '../src/game/solution';
+import { createRoomDrafts } from '../src/ui/storage';
+
+const boards = {
+  host: generateMine('distant-hote').placements,
+  guest: generateMine('distant-invite').placements,
+};
+
+const start = () =>
+  OnlineDuel.replay({
+    code: '0123456789',
+    extensions: { diamond: false, blackBody: false },
+    first: 'host',
+    boards,
+    moves: [],
+  });
+
+const see = (duel: OnlineDuel, seat: Seat) => new RemoteDuel('0123456789', duel.view(seat));
+const propose = (guess: Seat): Move => ({ kind: 'propose', guess: [...boards[guess]] });
+
+describe('duel en ligne vu du navigateur', () => {
+  it('se lit comme un duel : tour, questions, réponses gratuites', () => {
+    const duel = start();
+    expect(see(duel, 'host').turn).toBe('player');
+    expect(see(duel, 'guest').turn).toBe('ai');
+    duel.play('host', { kind: 'fire', target: 'A' });
+    duel.play('guest', { kind: 'probe', target: 'E4' });
+    const host = see(duel, 'host');
+    const [shot] = host.playerSession.shots;
+    expect(host.playerSession.shotCount).toBe(1);
+    expect(host.opponentQuestions.probes.map((probe) => probe.cell)).toEqual(['E4']);
+    expect(host.isFree('player', { kind: 'fire', label: 'A' })).toBe(true);
+    // Le trajet inverse est la même question.
+    expect(host.isFree('player', { kind: 'fire', label: shot!.exit })).toBe(true);
+    expect(host.isFree('player', { kind: 'probe', label: 'E4' })).toBe(false);
+    expect(see(duel, 'guest').isFree('player', { kind: 'probe', label: 'E4' })).toBe(true);
+  });
+
+  it('garde le plateau adverse caché jusqu’à la fin, dernier tour compris', () => {
+    const duel = start();
+    expect(() => see(duel, 'host').reveal()).toThrow();
+    duel.play('host', propose('guest'));
+    expect(see(duel, 'guest').lastTurnOf).toBe('player');
+    expect(see(duel, 'host').lastTurnOf).toBe('ai');
+    expect(see(duel, 'host').over).toBe(false);
+    expect(() => see(duel, 'guest').playerSession.reveal()).toThrow();
+    duel.play('guest', propose('host'));
+    for (const seat of ['host', 'guest'] as const) {
+      const over = see(duel, seat);
+      expect(over.status).toBe('draw');
+      expect(over.lastTurnOf).toBeNull();
+      expect(over.playerSession.finished).toBe(true);
+      const other = seat === 'host' ? 'guest' : 'host';
+      expect(over.reveal()).toEqual({
+        player: boards[seat],
+        ai: boards[other],
+        guesses: { player: boards[other], ai: boards[seat] },
+      });
+    }
+  });
+});
+
+describe('brouillons des salles', () => {
+  const memory = () => {
+    const data = new Map<string, string>();
+    return {
+      getItem: (key: string) => data.get(key) ?? null,
+      setItem: (key: string, value: string) => void data.set(key, value),
+      removeItem: (key: string) => void data.delete(key),
+    };
+  };
+  const draft = (seat: Seat) => ({
+    solution: solutionFromPlacements(boards[seat]),
+    notes: emptyNotes(),
+  });
+
+  it('garde une salle à part de l’autre, et le plateau à part de la recherche', () => {
+    const storage = memory();
+    const drafts = createRoomDrafts(storage);
+    drafts.save('a', 'board', draft('host'));
+    drafts.save('b', 'play', draft('guest'));
+    const again = createRoomDrafts(storage);
+    expect(again.load('a', 'board', BASE_GEM_IDS)).toEqual(draft('host'));
+    expect(again.load('b', 'play', BASE_GEM_IDS)).toEqual(draft('guest'));
+    // Le plateau du joueur ne doit pas réapparaître comme sa proposition.
+    expect(again.load('a', 'play', BASE_GEM_IDS)).toBeNull();
+    expect(again.load('c', 'play', BASE_GEM_IDS)).toBeNull();
+  });
+
+  it('oublie les plus anciennes, et ignore un contenu illisible', () => {
+    const storage = memory();
+    let time = 0;
+    const drafts = createRoomDrafts(storage, () => ++time);
+    for (let i = 0; i < 40; i++) {
+      drafts.save(`salle-${i}`, 'play', { solution: emptySolution(), notes: emptyNotes() });
+    }
+    expect(drafts.load('salle-9', 'play', BASE_GEM_IDS)).toBeNull();
+    expect(drafts.load('salle-10', 'play', BASE_GEM_IDS)).not.toBeNull();
+    storage.setItem('orapa-training:rooms', '{"a":{"stage":"play","solution":1}}');
+    expect(drafts.load('a', 'play', BASE_GEM_IDS)).toBeNull();
+    expect(createRoomDrafts(null).load('a', 'play', BASE_GEM_IDS)).toBeNull();
+  });
+});
